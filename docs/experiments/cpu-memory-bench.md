@@ -1,6 +1,6 @@
 # CPU 与内存独立台架方法
 
-台架通过固定负载检查计量、亲和性应用与恢复，并在符合条件的设备上比较前后台线程的核心放置。源码和脚本位于 [tools/CpuMemoryBench](../../tools/CpuMemoryBench/README.md)，独立于 Pavise 应用入口，不需要驱动或管理员权限。
+台架通过固定负载检查计量、亲和性应用与恢复，并在符合条件的设备上比较前后台线程的核心放置。源码和脚本位于 [tools/CpuMemoryBench](../../tools/CpuMemoryBench/README.md)，独立于 Velox 应用入口，不需要驱动或管理员权限。
 
 ## 环境与运行
 

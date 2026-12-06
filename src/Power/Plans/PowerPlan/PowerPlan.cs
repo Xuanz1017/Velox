@@ -25,7 +25,7 @@ namespace PaviseApp
 
         public const string NoSwitchChoice = "off";
 
-        private const string PlanNote = "Pavise动态计划";
+        private const string PlanNote = "Velox动态计划";
 
         internal const string ExtremeSnapKey = "ExtremePowerKnobSnap";
 

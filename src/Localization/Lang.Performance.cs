@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 
 namespace PaviseApp
 {
@@ -13,8 +13,8 @@ namespace PaviseApp
         {
             messages.Add("tuning.intro.title", new string[2] { "环境设置使用提示", "About Environment settings" });
             messages.Add("tuning.intro.body", new string[2] {
-                "不熟悉这里的选项？保持默认即可，不调整也没关系。\n\nPavise 的核心功能会在游戏调度中按配置自动运行，包括对局中的资源编排与后台治理，无需在这里逐项设置。\n\n这里只是苍蝇再小也是肉，按需选择即可。",
-                "Not sure what these options do? Leave the defaults as they are. There is no need to adjust them.\n\nPavise's core features run automatically during game scheduling according to your configuration, including resource orchestration and background governance during matches. You do not need to configure them one by one here.\n\nThese are just small extras; every little bit counts. Choose what suits you."
+                "不熟悉这里的选项？保持默认即可，不调整也没关系。\n\nVelox 的核心功能会在游戏调度中按配置自动运行，包括对局中的资源编排与后台治理，无需在这里逐项设置。\n\n这里只是苍蝇再小也是肉，按需选择即可。",
+                "Not sure what these options do? Leave the defaults as they are. There is no need to adjust them.\n\nVelox's core features run automatically during game scheduling according to your configuration, including resource orchestration and background governance during matches. You do not need to configure them one by one here.\n\nThese are just small extras; every little bit counts. Choose what suits you."
             });
             messages.Add("tuning.intro.accept", new string[2] { "知道了", "Got it" });
             messages.Add("tuning.intro.countdown", new string[2] { "知道了（{0} 秒）", "Got it ({0}s)" });

@@ -26,9 +26,9 @@ namespace PaviseApp
         internal const int UpdaterProtocol = 1;
         internal const int MaxManifestBytes = 65536;
         internal const long MaxExecutableBytes = 134217728;
-        internal const string OfficialHost = "pavise.club";
-        internal const string FallbackHost = "pavise-website.2074055628.workers.dev";
-        internal const string ReleaseRepository = "";
+        internal const string OfficialHost = "github.com";
+        internal const string FallbackHost = "raw.githubusercontent.com";
+        internal const string ReleaseRepository = "Xuanz1017/Velox";
         internal const string TrustedPublicKeyXml = "<RSAKeyValue><Modulus>wbT+ok/b9ZPVFh7yIA0kFbLo4h6hgljCVmXLWaxdqWe34LWwmKi9mxh/axvqH5Dr2vTFR4NsyyBkPVlUZTeiAJKBl4aPDlw8/mv61OnPQmc99+mNGK2prq2B5qStmFp0O7GwTmMJ3/NIb+NNy9Bjt0lyIzPr20Toz3zfTYf2AnLe+xLXmQipC80edDEJmiDP02bPaMG58kaFRySkiQRZEKsNcdMVbmRDQkyTCFqyVdK6PtEPhFYLoiSSS4kmdxuFBE5nF2gi/iQh5G9H9vU+O1nTLnEcSwzIF/Yv3oKjIkKSE5T4kB6A15MeI94Ko3zWf4stZStCcwcEitMoQwd9FjCwS+O/aY84ed1cEAOyoQ65TNLfvCnSl2AxTNWAx7kTWAKh3HqtsG+YuOyo74kSCTAkh3JRgbWCLZGDN2GXPJN3DJNoeUh4W7c1b3/A/j6QKX+nSl5b4WpO75ocyc0Wb8/06/QD1RMSZVdBA9RD6Sgz0qvXL5k2B9Qj5KLv/jGR</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>";
 
 #if PAVISE_SELFTEST

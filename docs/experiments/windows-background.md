@@ -2,7 +2,7 @@
 
 ## 目的与实现
 
-验证已核实的微软后台对象能否在运行期间接受资源限制，并在结束后恢复原值。当前内置名单、可信路径、服务宿主和家族身份判断位于 [WindowsBackgroundPolicy.cs](../../src/PaviseApp/WindowsBackgroundPolicy.cs)，档位参数位于 [WindowsBackgroundLimits.cs](../../src/PaviseApp/WindowsBackgroundLimits.cs)。
+验证已核实的微软后台对象能否在运行期间接受资源限制，并在结束后恢复原值。当前内置名单、可信路径、服务宿主和家族身份判断位于 [WindowsBackgroundPolicy.cs](../../src/VeloxApp/WindowsBackgroundPolicy.cs)，档位参数位于 [WindowsBackgroundLimits.cs](../../src/VeloxApp/WindowsBackgroundLimits.cs)。
 
 当前正常档设置每个目标 5% CPU 配额、最多两个后台物理核心；激进档设置 2%、最多一个后台物理核心，并进一步降低优先级。实际核心范围还要与目标原范围和既有核心隔离求交，不能扩大原范围。名单涵盖诊断、搜索索引及小组件，不表示每次实验都会运行全部名单对象。
 

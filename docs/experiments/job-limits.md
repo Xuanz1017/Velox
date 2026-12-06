@@ -2,9 +2,9 @@
 
 ## 需要区分的两种用途
 
-Pavise 使用 Job 约束已核实目标的资源范围。游戏和反作弊的核心范围保护，与微软后台的 CPU 配额治理各有独立条件：不能把后台占用硬上限附加到游戏或反作弊核心范围 Job。
+Velox 使用 Job 约束已核实目标的资源范围。游戏和反作弊的核心范围保护，与微软后台的 CPU 配额治理各有独立条件：不能把后台占用硬上限附加到游戏或反作弊核心范围 Job。
 
-实现入口包括 [GameAffinityJobLease.cs](../../src/PaviseApp/GameAffinityJobLease.cs)、[WindowsBackgroundJobNative.cs](../../src/PaviseApp/WindowsBackgroundJobNative.cs) 和 [WindowsBackgroundGovernor.cs](../../src/PaviseApp/WindowsBackgroundGovernor.cs)。
+实现入口包括 [GameAffinityJobLease.cs](../../src/VeloxApp/GameAffinityJobLease.cs)、[WindowsBackgroundJobNative.cs](../../src/VeloxApp/WindowsBackgroundJobNative.cs) 和 [WindowsBackgroundGovernor.cs](../../src/VeloxApp/WindowsBackgroundGovernor.cs)。
 
 ## 核验协议
 

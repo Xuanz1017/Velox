@@ -4,8 +4,8 @@
   "baseline": "3.2.0.2",
   "items": [
     {
-      "zh": "软件绝大部分功能仅在对局中生效，退局后自动恢复；不支持退局恢复的功能均已单独标注。遇到问题时，建议先排查：系统最近是否更新过 Windows 或显卡等驱动；关闭 Pavise 后问题是否依旧，可能是游戏本身的问题。禁止与其他会修改进程优先级或 CPU 绑核的调度软件同时使用，两边会互相覆盖设置。Pavise 是免费开源软件，欢迎任何人友好交流；对恶意攻击和辱骂，不会惯着。",
-      "en": "Most Pavise features take effect only during a game session and restore automatically when it ends; features that do not support restoration at session end are explicitly marked. If you run into problems, first check whether Windows or drivers such as the graphics driver were updated recently, and whether the problem persists with Pavise closed; it may come from the game itself. Do not use Pavise together with other scheduling tools that change process priority or CPU affinity, as they overwrite each other. Pavise is free, open-source software and friendly discussion is welcome from anyone; malicious attacks and abuse will not be tolerated."
+      "zh": "软件绝大部分功能仅在对局中生效，退局后自动恢复；不支持退局恢复的功能均已单独标注。遇到问题时，建议先排查：系统最近是否更新过 Windows 或显卡等驱动；关闭 Velox 后问题是否依旧，可能是游戏本身的问题。禁止与其他会修改进程优先级或 CPU 绑核的调度软件同时使用，两边会互相覆盖设置。Velox 是免费开源软件，欢迎任何人友好交流；对恶意攻击和辱骂，不会惯着。",
+      "en": "Most Velox features take effect only during a game session and restore automatically when it ends; features that do not support restoration at session end are explicitly marked. If you run into problems, first check whether Windows or drivers such as the graphics driver were updated recently, and whether the problem persists with Velox closed; it may come from the game itself. Do not use Velox together with other scheduling tools that change process priority or CPU affinity, as they overwrite each other. Velox is free, open-source software and friendly discussion is welcome from anyone; malicious attacks and abuse will not be tolerated."
     },
     {
       "zh": "后台治理改为关闭、正常、激进三档，入口在顶部策略设置的游戏场景下方：正常降低普通后台的 CPU、I/O、内存与 GPU 优先级并启用效率模式；激进另外禁止 Windows 临时提升后台线程优先级。后台 GPU 优先级和传递优化下载让路并入后台治理，减少独立开关。",
@@ -29,7 +29,7 @@
     },
     {
       "zh": "游戏核心调度、后台隔离挪核和独立反作弊服务优先用 Job 锁定所选核心范围，阻止进程自行改绑；退局或主程序异常退出时由独立守护恢复原范围。修复开机自启后守护进程受计划任务限制无法启动、绑定失效的问题。",
-      "en": "Game core scheduling, background isolation and standalone anti-cheat services now prefer Job objects to lock the selected cores so processes cannot rebind themselves; an independent guardian restores the original range after the game or if Pavise exits unexpectedly. Fixed the guardian failing to start after autostart because of scheduled-task restrictions, which disabled these bindings."
+      "en": "Game core scheduling, background isolation and standalone anti-cheat services now prefer Job objects to lock the selected cores so processes cannot rebind themselves; an independent guardian restores the original range after the game or if Velox exits unexpectedly. Fixed the guardian failing to start after autostart because of scheduled-task restrictions, which disabled these bindings."
     },
     {
       "zh": "修复各系列 CPU 核心识别：交叉核对 Windows 拓扑与 CPU Sets，必要时逐核读取 CPUID；关闭超线程不再混淆性能核与能效核，证据不足时明确显示未确认，不改变已保存的核心范围。",
@@ -37,7 +37,7 @@
     },
     {
       "zh": "游戏线程提优优先识别 DirectX 画面提交线程；连续五次采样未成功后停止观测并保留备用提优；健康提优不再定时撤回重采样，游戏改回优先级后不再争抢；关键线程绑定中的同一线程不重复提优。",
-      "en": "Game thread boosting prefers the DirectX present thread; after five consecutive unsuccessful samples it stops observing while keeping the fallback boost. Healthy boosts are no longer periodically withdrawn for resampling, Pavise stops competing once the game restores its own priority, and a thread under critical-thread binding is not boosted twice."
+      "en": "Game thread boosting prefers the DirectX present thread; after five consecutive unsuccessful samples it stops observing while keeping the fallback boost. Healthy boosts are no longer periodically withdrawn for resampling, Velox stops competing once the game restores its own priority, and a thread under critical-thread binding is not boosted twice."
     },
     {
       "zh": "反作弊：ACE、EasyAntiCheat、BattlEye 分组开关直接生效，移除专项总开关；三档分别温和降低优先级、共享 2 个或 1 个完整物理核心，并加强内存与 I/O 压制；核验独立服务与游戏祖先做好依赖保护，避免误压启动器；修复反作弊调度与游戏优先级的计时冲突。",
@@ -48,8 +48,8 @@
       "en": "Managed power: laptops keep the previous policy and desktops use newer presets matched to the CPU. When performance templates are missing, a verified copy of the original plan (which may be Balanced) is used as the candidate. Handhelds such as ROG Ally and GPD WIN are skipped and left to Windows and vendor software."
     },
     {
-      "zh": "对局电源：托管计划原生逐项写入并回读核验；指定计划每 15 秒核对是否仍在使用；临时失败最多尝试 3 次，失败阶段和错误码写入日志；启动时清理不再使用的 Pavise 电源计划。",
-      "en": "Match power: managed plans are written item by item through native APIs and verified by readback, and selected plans are checked every 15 seconds to confirm they remain active. Temporary failures are retried at most 3 times with the failing stage and error code logged, and unused Pavise power plans are removed at startup."
+      "zh": "对局电源：托管计划原生逐项写入并回读核验；指定计划每 15 秒核对是否仍在使用；临时失败最多尝试 3 次，失败阶段和错误码写入日志；启动时清理不再使用的 Velox 电源计划。",
+      "en": "Match power: managed plans are written item by item through native APIs and verified by readback, and selected plans are checked every 15 seconds to confirm they remain active. Temporary failures are retried at most 3 times with the failing stage and error code logged, and unused Velox power plans are removed at startup."
     },
     {
       "zh": "厂商切档：联想 SmartFan 支持延迟读回；ASUS 通过运行中的 G-Helper 切换 Turbo，退局恢复原配置，途中手动改档后让出控制；入口移到策略设置的对局电源下方。",
@@ -109,11 +109,11 @@
     },
     {
       "zh": "修复取消更新检查后误显示“发现新版本”的问题；当前版本高于线上版本时提示无需更新，同版与旧版不再显示升级箭头。",
-      "en": "Fixed a false new-version message after cancelling an update check. When the installed version is newer than the published one, Pavise reports that no update is needed, and the same or older versions no longer show an upgrade arrow."
+      "en": "Fixed a false new-version message after cancelling an update check. When the installed version is newer than the published one, Velox reports that no update is needed, and the same or older versions no longer show an upgrade arrow."
     },
     {
-      "zh": "关于页新增“永久免费”声明，提示通过任何渠道付费购买 Pavise 的用户向卖家或交易平台申请退款。",
-      "en": "About now states that Pavise is permanently free and advises anyone who paid for it through any channel to request a refund from the seller or marketplace."
+      "zh": "关于页新增“永久免费”声明，提示通过任何渠道付费购买 Velox 的用户向卖家或交易平台申请退款。",
+      "en": "About now states that Velox is permanently free and advises anyone who paid for it through any channel to request a refund from the seller or marketplace."
     }
   ]
 }

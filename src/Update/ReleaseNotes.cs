@@ -9,7 +9,7 @@ namespace PaviseApp
         public static readonly ReleaseNote[] All = new ReleaseNote[1]
         {
             new ReleaseNote("3.3.2.0", "2026-12-01",
-                new[] { "Velox 免费开源，只有 Windows 版本，可以继续使用自己喜欢的版本。唯一官网是 https://pavise.club/ 。近期 pavise.com.cn 等仿冒网站在分发捆绑病毒的盗版，请勿下载，谨防银狐木马。如果运行 Velox 时 CPU 占用持续 100%，请立即全盘杀毒。", "Velox is free and open source, is available only for Windows, and you can keep using whichever version you like. The only official website is https://pavise.club/. Fake sites such as pavise.com.cn are distributing pirated copies bundled with malware. Do not download from them, and beware of the Silver Fox trojan. If CPU usage stays at 100% while Velox is running, run a full antivirus scan immediately." },
+                new[] { "Velox 客户端源码已在 GitHub 开源，Windows 版本可继续使用。源码与发布信息请以 https://github.com/Xuanz1017/Velox 为准。如果运行 Velox 时 CPU 占用持续 100%，请立即全盘杀毒。", "Velox client source is now open on GitHub, and the Windows build remains available. Use https://github.com/Xuanz1017/Velox as the source and release reference. If CPU usage stays at 100% while Velox is running, run a full antivirus scan immediately." },
                 new string[][]
                 {
                     new[] { "游戏库的深度调优支持为每款游戏单独设置 CPU 优先级，默认使用高优先级，也可选择实时。下次进局后，Velox 会核验实际优先级，并显示生效状态。权限不足时会提示原因。",

@@ -1,6 +1,6 @@
 # CPU 与内存台架
 
-独立于 Pavise 应用入口运行的固定负载台架，用于核对计量与亲和性恢复，并在符合条件的设备上比较前后台线程的核心放置。需要 Windows x64、Python 3 和系统 .NET Framework C# 编译器，使用 Python 标准库，无需安装驱动或管理员权限。
+独立于 Velox 应用入口运行的固定负载台架，用于核对计量与亲和性恢复，并在符合条件的设备上比较前后台线程的核心放置。需要 Windows x64、Python 3 和系统 .NET Framework C# 编译器，使用 Python 标准库，无需安装驱动或管理员权限。
 
 ```powershell
 python tools/CpuMemoryBench/Run.py --mode probe

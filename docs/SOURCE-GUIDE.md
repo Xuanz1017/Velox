@@ -1,6 +1,6 @@
 # 源码与验证入口
 
-Pavise 使用 .NET Framework 和 Windows Forms。`build.cmd -b prod` 从 `src/` 递归编译 C# 源码，用 MSVC x64 和 Windows SDK 链接内置原生组件，并核验版本和资源。构建过程不会启动 Pavise。
+Velox 使用 .NET Framework 和 Windows Forms。`build.cmd -b prod` 从 `src/` 递归编译 C# 源码，用 MSVC x64 和 Windows SDK 链接内置原生组件，并核验版本和资源。构建过程不会启动 Velox。
 
 ## 模块入口
 

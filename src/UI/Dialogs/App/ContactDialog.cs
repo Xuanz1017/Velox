@@ -160,7 +160,7 @@ namespace PaviseApp
             ctorValue3 += 58;
             AddRow(BodyX, ctorValue3, BodyW, Lang.T("contact.download"), Lang.T("contact.download.value"), OpenAction(App.DownloadTarget), Lang.T("contact.open"));
             ctorValue3 += 58;
-            AddRow(BodyX, ctorValue3, BodyW, Lang.T("site.entry"), "pavise.club", OpenAction(App.WebsiteUrl), Lang.T("contact.open"));
+            AddRow(BodyX, ctorValue3, BodyW, Lang.T("site.entry"), "github.com/Xuanz1017/Velox", OpenAction(App.WebsiteUrl), Lang.T("contact.open"));
             ctorValue3 += 70;
             BuildUpdateArea(BodyX, ctorValue3, BodyW);
             Label label2 = new Label();

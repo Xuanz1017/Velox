@@ -52,7 +52,7 @@ namespace PaviseApp
 
         internal static List<Contributor> BuiltIn()
         {
-            var list = new List<Contributor> { Entry(CreditKind.Creator, "dulaiduwang003") };
+            var list = new List<Contributor> { Entry(CreditKind.Creator, "Xuanz1017") };
             foreach (string login in new[] { "jcfun", "Psyducks2", "ElliotZhang-cd" }) list.Add(Entry(CreditKind.Contributor, login));
             Contributor wuyouyu = Entry(CreditKind.Contributor, "wuyouyu");
             wuyouyu.DisplayName = "无忧鱼";
@@ -160,14 +160,14 @@ namespace PaviseApp
                         if (!File.Exists(target) || DateTime.UtcNow - File.GetLastWriteTimeUtc(target) > AvatarAge) pending.Add(item.AvatarPath);
                     }
                     if (pending.Count == 0) return;
-                    ServicePointManager.FindServicePoint(new Uri("https://pavise.club/")).ConnectionLimit = Math.Max(AvatarWorkers,
-                        ServicePointManager.FindServicePoint(new Uri("https://pavise.club/")).ConnectionLimit);
+                    ServicePointManager.FindServicePoint(new Uri("https://raw.githubusercontent.com/Xuanz1017/Velox/main/")).ConnectionLimit = Math.Max(AvatarWorkers,
+                        ServicePointManager.FindServicePoint(new Uri("https://raw.githubusercontent.com/Xuanz1017/Velox/main/")).ConnectionLimit);
                     long lastNotify = DateTime.UtcNow.Ticks;
                     Parallel.ForEach(pending, new ParallelOptions { MaxDegreeOfParallelism = AvatarWorkers }, delegate(string avatarPath)
                     {
                         try
                         {
-                            byte[] bytes = UpdateChecker.FetchBytes("https://pavise.club" + avatarPath, MaxAvatarBytes);
+                            byte[] bytes = UpdateChecker.FetchBytes("https://raw.githubusercontent.com/Xuanz1017/Velox/main" + avatarPath, MaxAvatarBytes);
                             if (bytes == null || !IsImage(bytes)) return;
                             WriteAtomic(AvatarFile(directory, avatarPath), bytes);
                             long now = DateTime.UtcNow.Ticks, last = Interlocked.Read(ref lastNotify);

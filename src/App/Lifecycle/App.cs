@@ -6,9 +6,9 @@ namespace PaviseApp
 
         public const string Version = "3.3.2.0";
 
-        public const string Author = "bdth";
+        public const string Author = "Velox";
 
-        public const string AuthorEmail = "2074055628@qq.com";
+        public const string AuthorEmail = "";
 
         // 当前维护者：新增功能与品牌信息由该署名承接，原作者署名保留在 NOTICE / AssemblyInfo
         public const string Maintainer = "Xx";
@@ -29,11 +29,11 @@ namespace PaviseApp
 
         public const string DouyinUrl = "https://www.douyin.com/user/MS4wLjABAAAAdljo2agfXcajeB8m2Wj01rVj1OJY9JnbFs1nSXSCPS4Dv-dpyOQ4lomN8R03UE1k";
 
-        // 应用下载入口；留空时回退官网
-        public const string DownloadUrl = "";
+        // 应用下载入口
+        public const string DownloadUrl = "https://github.com/Xuanz1017/Velox/releases/latest";
 
         // 自有开源仓库；待配置，留空时关于页显示“待配置”且不可点击
-        public const string GitHubUrl = "";
+        public const string GitHubUrl = "https://github.com/Xuanz1017/Velox";
 
         // 备用网盘下载地址；待配置
         public const string DownloadQuarkUrl = "";
@@ -58,27 +58,27 @@ namespace PaviseApp
             }
         }
 
-        public const string WebsiteUrl = "https://pavise.club/";
+        public const string WebsiteUrl = "https://github.com/Xuanz1017/Velox";
 
-        public const string WebsiteFallbackUrl = "https://pavise-website.2074055628.workers.dev/";
+        public const string WebsiteFallbackUrl = "";
 
-        public const string VersionFeedUrl = "https://pavise.club/version.json";
+        public const string VersionFeedUrl = "https://raw.githubusercontent.com/Xuanz1017/Velox/main/version.json";
 
-        public const string VersionFeedFallbackUrl = "https://pavise-website.2074055628.workers.dev/version.json";
+        public const string VersionFeedFallbackUrl = "https://github.com/Xuanz1017/Velox/releases/latest/download/version.json";
 
-        public const string RepoName = "dulaiduwang003/Pavise-Game";
+        public const string RepoName = "Xuanz1017/Velox";
 
-        public const string RepoUrl = "https://github.com/dulaiduwang003/Pavise-Game";
+        public const string RepoUrl = "https://github.com/Xuanz1017/Velox";
 
-        public const string ManualUpdateQuarkUrl = "https://pavise.club/changelog/#latest";
+        public const string ManualUpdateQuarkUrl = "";
 
-        public const string ManualUpdateGithubUrl = "https://github.com/dulaiduwang003/Pavise-Game/releases/latest";
+        public const string ManualUpdateGithubUrl = "https://github.com/Xuanz1017/Velox/releases/latest";
 
         public static string ChangelogUrl
         {
             get
             {
-                return "https://pavise.club/" + ((Lang.Cur != Lang.Chinese) ? "en/" : "") + "changelog/#latest";
+                return "https://github.com/Xuanz1017/Velox/releases";
             }
         }
 

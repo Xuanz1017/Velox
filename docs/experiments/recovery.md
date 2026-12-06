@@ -2,11 +2,11 @@
 
 ## 恢复约束
 
-Pavise 在修改前保存原值和归属，恢复时重新核实目标身份，区分本方写入与后续外部修改。只有实际恢复成功，或取得相应目标已退出的可靠证据，才能结清恢复记录。
+Velox 在修改前保存原值和归属，恢复时重新核实目标身份，区分本方写入与后续外部修改。只有实际恢复成功，或取得相应目标已退出的可靠证据，才能结清恢复记录。
 
 自动失败重试具有次数上限。轮询、同值保存、工作线程重建、健康状态观察，以及同会话中的 A→B→A 切换，都不能为耗尽的同一配置重新填充预算。预算耗尽后停止主动尝试，保留尚未结清的恢复记录、句柄和所有权。
 
-实现入口包括 [AutomaticRecoveryBudget.cs](../../src/PaviseApp/AutomaticRecoveryBudget.cs)、[GameAffinityJobLease.cs](../../src/PaviseApp/GameAffinityJobLease.cs)、[GameMode.Recovery.cs](../../src/PaviseApp/GameMode.Recovery.cs) 和 [HardThreadJournal.cs](../../src/PaviseApp/HardThreadJournal.cs)。
+实现入口包括 [AutomaticRecoveryBudget.cs](../../src/VeloxApp/AutomaticRecoveryBudget.cs)、[GameAffinityJobLease.cs](../../src/VeloxApp/GameAffinityJobLease.cs)、[GameMode.Recovery.cs](../../src/VeloxApp/GameMode.Recovery.cs) 和 [HardThreadJournal.cs](../../src/VeloxApp/HardThreadJournal.cs)。
 
 ## 已验证的场景
 

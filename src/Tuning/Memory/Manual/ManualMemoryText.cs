@@ -36,7 +36,7 @@ namespace PaviseApp
             }
         }
         internal static string GameButton { get { return T("轻量清理", "Light clean", "軽量解放"); } }
-        internal static string GameHint { get { return T("游戏中 · 仅回收 Velox 自身内存", "In game · Velox memory only", "ゲーム中 · Pavise自身のメモリのみ"); } }
+        internal static string GameHint { get { return T("游戏中 · 仅回收 Velox 自身内存", "In game · Velox memory only", "ゲーム中 · Velox自身のメモリのみ"); } }
 
         internal static string T(string chinese, string english, string japanese)
         {

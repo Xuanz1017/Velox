@@ -14,8 +14,8 @@ namespace PaviseApp
 
         public static readonly DonateInfo Default = new DonateInfo
         {
-            Id = "20260911-wechat",
-            Url = "https://pavise.club/assets/wechat.png"
+            Id = "",
+            Url = ""
         };
 
         public static DonateInfo Effective

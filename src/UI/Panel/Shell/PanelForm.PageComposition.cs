@@ -94,7 +94,7 @@ namespace PaviseApp
                 {
                     string targetUrl = ((i == 1)
                         ? (customBrand ? ClientBranding.Current.DouyinUrl : App.DouyinProfileUrl)
-                        : ((i == 2) ? (customSiteEarly ? ClientBranding.Current.WebsiteUrl : App.GitHubUrl) : App.RepoUrl + "/blob/pavise3x/LICENSE"));
+                        : ((i == 2) ? (customSiteEarly ? ClientBranding.Current.WebsiteUrl : App.GitHubUrl) : App.RepoUrl + "/blob/main/LICENSE"));
                     label3.Cursor = Cursors.Hand;
                     label3.Click += delegate
                     {
@@ -192,7 +192,7 @@ namespace PaviseApp
             Label siteHeading = CardLabel(roundPanel3, siteBrand + (Lang.Effective == Lang.Portuguese ? " // SITE OFICIAL" : " // OFFICIAL WEBSITE"), 14, 6, remainingAboutPageValue4 - 68, 18, 7.3f, true, Theme.Faint);
             siteHeading.Name = "aboutWebsiteHeading";
             bool customSite = customBrand && !string.IsNullOrEmpty(ClientBranding.Current.WebsiteUrl);
-            Label siteAddress = AccentLabel(roundPanel3, customSite ? StripScheme(ClientBranding.Current.WebsiteUrl) : "pavise.club", 14, 25, remainingAboutPageValue4 - 68, 25, 10f, true);
+            Label siteAddress = AccentLabel(roundPanel3, customSite ? StripScheme(ClientBranding.Current.WebsiteUrl) : "github.com/Xuanz1017/Velox", 14, 25, remainingAboutPageValue4 - 68, 25, 10f, true);
             siteAddress.Name = "aboutWebsiteAddress";
             if (customSite)
             {

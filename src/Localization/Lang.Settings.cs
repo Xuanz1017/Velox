@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 
 namespace PaviseApp
 {
@@ -107,7 +107,7 @@ namespace PaviseApp
             messages.Add("set.timertick", new string[2] { "计时器恒定节拍", "Constant timer tick" });
             messages.Add("set.gtimer", new string[2] { "全局计时器分辨率", "Global timer resolution" });
             messages.Add("set.shader.n", new string[2] { "驱动更新后花屏或卡顿时清理。之后各游戏首次启动会重新编译并更卡。", "Clear after driver-update corruption or stutter. Each game's next launch recompiles and may stutter more." });
-            messages.Add("about.desc", new string[3] { "开源 Windows 游戏运行时资源编排器 · 原作者 bdth · 现由 Xx 维护", "Open-source Windows game runtime orchestrator · by bdth · maintained by Xx", "オープンソースの Windows ゲーム実行時リソース管理ツール · 作者 bdth · メンテナンス Xx" });
+            messages.Add("about.desc", new string[3] { "Velox · 开源 Windows 游戏运行时资源编排器 · 由 Xx 维护", "Velox · Open-source Windows game runtime orchestrator · maintained by Xx", "Velox · オープンソースの Windows ゲーム実行時リソース管理ツール · メンテナンス Xx" });
             messages.Add("about.author", new string[2] { "作者", "Author" });
             messages.Add("about.douyin", new string[2] { "抖音", "Douyin" });
             messages.Add("about.repo", new string[3] { "开源仓库地址", "Source repository", "ソースリポジトリ" });

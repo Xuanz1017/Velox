@@ -8,8 +8,8 @@
       "en": "Frame-rate monitoring is discontinued: due to special circumstances, we can no longer provide this feature at present. The OSD, game run reports and Game performance page have also been removed."
     },
     {
-      "zh": "清理旧监测设置；仅自动卸载经确认由 Pavise 安装的 RTSS，用户自行安装的版本不受影响，已有个人数据保留。",
-      "en": "Retired monitoring preferences are cleared. Only an RTSS installation confirmed as installed by Pavise is automatically uninstalled; independently installed copies and existing personal data are kept."
+      "zh": "清理旧监测设置；仅自动卸载经确认由 Velox 安装的 RTSS，用户自行安装的版本不受影响，已有个人数据保留。",
+      "en": "Retired monitoring preferences are cleared. Only an RTSS installation confirmed as installed by Velox is automatically uninstalled; independently installed copies and existing personal data are kept."
     },
     {
       "zh": "重做托管电源：按 CPU 架构、设备类型及智能/竞技模式自动匹配完整电源方案，替代旧参数拼接方式。",

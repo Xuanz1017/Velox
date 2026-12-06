@@ -2,9 +2,9 @@
 
 ## 判断依据
 
-Windows 处理器关系、CPU Sets 和受支持平台的逐逻辑处理器 CPUID 提供不同证据。Pavise 核对物理核心掩码、同核线程关系及效率等级，不按型号名称、编号先后或是否具有第二线程猜测 P/E 核。
+Windows 处理器关系、CPU Sets 和受支持平台的逐逻辑处理器 CPUID 提供不同证据。Velox 核对物理核心掩码、同核线程关系及效率等级，不按型号名称、编号先后或是否具有第二线程猜测 P/E 核。
 
-当前实现入口为 [CpuTopology.cs](../../src/PaviseApp/CpuTopology.cs)、[CpuTopologyEvidence.cs](../../src/PaviseApp/CpuTopologyEvidence.cs)、[CpuCoreClassification.cs](../../src/PaviseApp/CpuCoreClassification.cs) 和 [CpuCoreTypeProbe.cs](../../src/PaviseApp/CpuCoreTypeProbe.cs)。
+当前实现入口为 [CpuTopology.cs](../../src/VeloxApp/CpuTopology.cs)、[CpuTopologyEvidence.cs](../../src/VeloxApp/CpuTopologyEvidence.cs)、[CpuCoreClassification.cs](../../src/VeloxApp/CpuCoreClassification.cs) 和 [CpuCoreTypeProbe.cs](../../src/VeloxApp/CpuCoreTypeProbe.cs)。
 
 ## 验证矩阵
 

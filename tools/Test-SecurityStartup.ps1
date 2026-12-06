@@ -22,10 +22,10 @@ $stopAnchor = 'private static void StopHelper(Process child)'
 $stopStart = $source.IndexOf($stopAnchor, [StringComparison]::Ordinal)
 $stopOpen = $source.IndexOf('{', $stopStart)
 if ($stopStart -lt 0 -or $stopOpen -le $stopStart) { throw 'Frozen helper termination boundary missing.' }
-$source = $source.Insert($stopOpen + 1, "`r`n            if (Environment.GetEnvironmentVariable(`"PAVISE_SECURITY_FIXTURE`") == `"termination`") throw new SecurityProbeTerminationException(`"Synthetic termination refusal`", null);`r`n")
+$source = $source.Insert($stopOpen + 1, "`r`n            if (Environment.GetEnvironmentVariable(`"VELOX_SECURITY_FIXTURE`") == `"termination`") throw new SecurityProbeTerminationException(`"Synthetic termination refusal`", null);`r`n")
 $queryAnchor = 'if (!child.HasExited) child.Kill();'
 if (([regex]::Matches($source, [regex]::Escape($queryAnchor))).Count -ne 1) { throw 'Frozen exit-query boundary missing.' }
-$source = $source.Replace($queryAnchor, 'if (Environment.GetEnvironmentVariable("PAVISE_SECURITY_FIXTURE") == "exitquery") throw new System.ComponentModel.Win32Exception("Synthetic exit-state query failure"); ' + $queryAnchor)
+$source = $source.Replace($queryAnchor, 'if (Environment.GetEnvironmentVariable("VELOX_SECURITY_FIXTURE") == "exitquery") throw new System.ComponentModel.Win32Exception("Synthetic exit-state query failure"); ' + $queryAnchor)
 [IO.File]::WriteAllText($probe, $source, $encoding)
 $compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 $exe = Join-Path $output 'SecurityStartupChecks.exe'
@@ -40,8 +40,8 @@ foreach ($mode in @('success', 'fallback', 'failure', 'timeout', 'termination', 
     $startInfo.WindowStyle = 'Hidden'
     $startInfo.RedirectStandardOutput = $true
     $startInfo.RedirectStandardError = $true
-    $startInfo.EnvironmentVariables['PAVISE_SECURITY_FIXTURE'] = $mode
-    $startInfo.EnvironmentVariables['PAVISE_SECURITY_FIXTURE_LOG'] = Join-Path $output ($mode + '-launches.txt')
+    $startInfo.EnvironmentVariables['VELOX_SECURITY_FIXTURE'] = $mode
+    $startInfo.EnvironmentVariables['VELOX_SECURITY_FIXTURE_LOG'] = Join-Path $output ($mode + '-launches.txt')
     $child = [Diagnostics.Process]::Start($startInfo)
     try {
         $stdout = $child.StandardOutput.ReadToEndAsync()

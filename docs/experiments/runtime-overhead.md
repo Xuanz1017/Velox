@@ -35,8 +35,8 @@
 
 ## 如何复核
 
-当前实现可从 `CriticalThreadHardAffinitySession.*.cs`、[HardThreadJournal.cs](../../src/PaviseApp/HardThreadJournal.cs) 和 [GameMode.Recovery.cs](../../src/PaviseApp/GameMode.Recovery.cs) 检查。公开的恢复回归核对所有权、有限重试和结算边界，入口见[恢复验证](recovery.md)。
+当前实现可从 `CriticalThreadHardAffinitySession.*.cs`、[HardThreadJournal.cs](../../src/VeloxApp/HardThreadJournal.cs) 和 [GameMode.Recovery.cs](../../src/VeloxApp/GameMode.Recovery.cs) 检查。公开的恢复回归核对所有权、有限重试和结算边界，入口见[恢复验证](recovery.md)。
 
 重新测量时，应保持线程数量、原生查询路径、存储介质、构建优化选项和输入范围一致，分别报告预热、轮次与离群处理；同时核对原值恢复和全局配置未变。
 
-这些结果衡量 Pavise 自身的巡检与恢复工作，不是游戏 FPS 或输入延迟结果。
+这些结果衡量 Velox 自身的巡检与恢复工作，不是游戏 FPS 或输入延迟结果。

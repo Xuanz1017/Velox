@@ -53,12 +53,12 @@ namespace PaviseApp
                 new Source
                 {
                     Name = Lang.T("site.entry"),
-                    Url = "https://pavise.club/version.json" + toStringOffset
+                    Url = "https://raw.githubusercontent.com/Xuanz1017/Velox/main/version.json" + toStringOffset
                 },
                 new Source
                 {
-                    Name = "Cloudflare",
-                    Url = "https://pavise-website.2074055628.workers.dev/version.json" + toStringOffset
+                    Name = "GitHub",
+                    Url = "https://github.com/Xuanz1017/Velox/releases/latest/download/version.json" + toStringOffset
                 }
             };
         }
@@ -346,8 +346,7 @@ namespace PaviseApp
         {
             if (string.IsNullOrEmpty(path) || path[0] != '/') return null;
             string stamp = "?t=" + DateTime.UtcNow.Ticks.ToString(CultureInfo.InvariantCulture);
-            return FetchText("https://pavise.club" + path + stamp)
-                ?? FetchText("https://pavise-website.2074055628.workers.dev" + path + stamp);
+            return FetchText("https://raw.githubusercontent.com/Xuanz1017/Velox/main" + path + stamp);
         }
 
         public static byte[] FetchBytes(string url, int maxBytes)
@@ -372,16 +371,7 @@ namespace PaviseApp
 
         internal static string WebsiteFallbackFor(string url)
         {
-            if (!IsTrustedWebsiteUrl(url))
-            {
-                return null;
-            }
-            Uri uri = new Uri(url);
-            if (uri.Host != new Uri("https://pavise.club/").Host)
-            {
-                return null;
-            }
-            return "https://pavise-website.2074055628.workers.dev/".TrimEnd('/') + uri.PathAndQuery;
+            return null;
         }
 
         private static byte[] FetchImageBytes(string url, int maxBytes)
@@ -514,7 +504,7 @@ namespace PaviseApp
                 return false;
             }
             string toLowerInvariantResult = result.Host.ToLowerInvariant();
-            if (result.IsDefaultPort && string.IsNullOrEmpty(result.UserInfo) && (toLowerInvariantResult == new Uri("https://pavise.club/").Host || toLowerInvariantResult == new Uri("https://pavise-website.2074055628.workers.dev/").Host))
+            if (result.IsDefaultPort && string.IsNullOrEmpty(result.UserInfo) && (toLowerInvariantResult == "raw.githubusercontent.com" || toLowerInvariantResult == "github.com"))
             {
                 return true;
             }

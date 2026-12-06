@@ -10,7 +10,7 @@ namespace PaviseApp
             if (string.IsNullOrWhiteSpace(features)) throw new ArgumentException("The complete feature description is required.", "features");
             if (Lang.Effective == Lang.Portuguese) return BuildPortuguese(hardware, features, goals);
             var stringBuilder = new StringBuilder();
-            stringBuilder.AppendLine("按本机配置/需求逐项建议Pavise开/关/保留/按需并给短理由；模式/电源指定选项。");
+            stringBuilder.AppendLine("按本机配置/需求逐项建议Velox开/关/保留/按需并给短理由；模式/电源指定选项。");
             stringBuilder.AppendLine("据目录列条件/代价；缺信息保留并列待补项。不猜实测、不审实现、不写泛泛保证/免责/自行测试建议。");
             // 正文是交给 AI 读的材料 中英文界面均使用中文正文 英文界面请 AI 以英文回答
             if (Lang.Effective != Lang.Chinese) stringBuilder.AppendLine(Lang.Text("", "Answer in English."));

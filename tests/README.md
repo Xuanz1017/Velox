@@ -38,7 +38,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools/Test-DpiScaling.ps
 
 ## CPU 与内存台架
 
-独立台架位于 [tools/CpuMemoryBench](../tools/CpuMemoryBench/README.md)。`probe` 检查拓扑与能力，`smoke` 在自有线程上验证计量及亲和性恢复；符合指定 P/E 拓扑的设备还可运行 `pilot` 和完整受控实验。需要 Python 3，测试不会安装驱动或启动 Pavise。
+独立台架位于 [tools/CpuMemoryBench](../tools/CpuMemoryBench/README.md)。`probe` 检查拓扑与能力，`smoke` 在自有线程上验证计量及亲和性恢复；符合指定 P/E 拓扑的设备还可运行 `pilot` 和完整受控实验。需要 Python 3，测试不会安装驱动或启动 Velox。
 
 回归结果对应各测试的断言和运行环境。台架使用固定负载。评估游戏帧率时，应固定硬件、驱动、游戏场景和后台负载，在实际游戏中做对照。GitHub 的公开工作流只运行构建和上述回归检查。
 
