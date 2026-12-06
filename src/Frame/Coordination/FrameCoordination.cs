@@ -1,0 +1,1545 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace PaviseApp
+{
+    internal static class FrameCoordination
+    {
+        internal const string ActionKey = "FrameCoordination";
+
+        internal const string JournalKey = "FrameCoordinationJournalV1";
+
+        // TimeCritical 相对于进程优先级类别计算 High 类进程中的该值仍对应基础优先级 15
+        internal const int PresentThreadPriority = (int)ThreadPriorityLevel.TimeCritical;
+
+        internal const int LeaseCheckMs = 5000;
+
+        internal const int ObserveGapMs = 30000;
+
+        internal const string CaptureSessionKey = "FrameCoordinationCaptureSessionsV1";
+
+        internal const int MaxCaptureFailures = 5;
+
+        internal const int MaxCaptureSessions = 64;
+
+        private static readonly object sync = new object();
+
+        private static readonly object mutation = new object();
+
+        private static Thread worker;
+        private static Task<bool> closeTask;
+
+        private static int generation;
+
+        private static int priorityReleaseVersion;
+
+        private static int pid;
+
+        private static long birth;
+
+        private static bool closed;
+
+        private static volatile int state;
+
+        private static IFrameThreads platform = new NativeFrameThreads();
+        private static string verifiedLeaseJournal;
+        private static List<FrameThreadReceipt> verifiedLeaseRows;
+
+        [ThreadStatic]
+        private static string applyExecutionFailure;
+
+        private static bool observing;
+
+        // 提优租约期内的只读观察线程 与提优线程分开 不占用 worker 也不撤回已生效的提优
+        private static Thread leaseObserver;
+        private static int leaseObserverEpoch;
+
+        private static readonly object captureSessionGate = new object();
+
+        private static readonly Dictionary<int, FrameCaptureSession> captureSessions = new Dictionary<int, FrameCaptureSession>();
+        private static readonly Dictionary<string, Dictionary<int, FrameCaptureSession>> capturePhases = new Dictionary<string, Dictionary<int, FrameCaptureSession>>(StringComparer.Ordinal);
+        private static string capturePhase;
+        private static long capturePhaseSerial;
+
+        private static bool captureSessionsLoaded;
+
+        private static bool captureSessionStoreFailed;
+
+        private static ThreadLayoutCaptureRequest layoutObservation;
+
+        internal static void ConfigureLayoutObservation(ThreadLayoutCaptureRequest request)
+        { Volatile.Write(ref layoutObservation, request); }
+
+        internal static int State
+        {
+            get
+            {
+                return state;
+            }
+        }
+
+        internal static bool HasResidue
+        {
+            get
+            {
+                string value;
+                if (Settings.TryLoadStr("FrameCoordinationJournalV1", out value) && value.Length <= 0 && !FrameMemoryProtection.HasResidue)
+                {
+                    return FrameCoordinationTrace.HasResidue;
+                }
+                return true;
+            }
+        }
+
+        internal static bool Observing
+        {
+            get
+            {
+                lock (sync)
+                {
+                    return observing && worker != null && worker.IsAlive;
+                }
+            }
+        }
+
+        internal static void Ensure(int target, long created, string name, Func<bool> admitted)
+        {
+            bool stopped;
+            Ensure(target, created, name, admitted, out stopped);
+        }
+
+        internal static void Ensure(int target, long created, string name, Func<bool> admitted, out bool stopped,
+            Func<int, bool> foregroundOwner = null)
+        {
+            stopped = false;
+            if (target <= 0 || created <= 0 || admitted == null || !admitted() || ThreadPriorityReservation.HasProcess(target, created))
+            {
+                return;
+            }
+            ActionFailureStore.BeginAutomaticCycle(ActionKey, name, FrameRecoveryBudget.Cycle(target, created));
+            lock (sync)
+            {
+                if (closed)
+                {
+                    return;
+                }
+                if (worker != null && worker.IsAlive)
+                {
+                    if (pid != target || birth != created || (observing && !GameManagedLocked(target, created, name)))
+                    {
+                        Interlocked.Increment(ref generation);
+                    }
+                    return;
+                }
+                if (ActionFailureStore.IsBlocked("FrameCoordination", name))
+                {
+                    stopped = ActionFailureStore.ReadExecutionSnapshot(ActionKey, name).Stopped;
+                    state = 4;
+                    return;
+                }
+                FrameCaptureSession session = CaptureSession(target, created);
+                bool waitingToOfferFallback = session != null && session.Stopped && session.NeedsForegroundStability;
+                if ((session == null || session.Stopped && !waitingToOfferFallback) && !HasResidue)
+                {
+                    state = ((session == null) ? 3 : ((!session.NoChangeNeeded) ? 4 : 0));
+                    stopped = state == 4 || session == null && captureSessionStoreFailed;
+                    return;
+                }
+                if (!FrameCaptureForeground.IsForeground(target, foregroundOwner) && !HasResidue) return;
+                pid = target;
+                birth = created;
+                observing = false;
+                int epoch = Interlocked.Increment(ref generation);
+                worker = new Thread((ThreadStart)delegate
+                {
+                    Run(target, created, name, epoch, admitted, session, foregroundOwner);
+                });
+                worker.IsBackground = true;
+                worker.Name = "Velox.FrameCoordination";
+                worker.Priority = ThreadPriority.BelowNormal;
+                worker.Start();
+            }
+        }
+
+        private static bool GameManagedLocked(int target, long created, string name)
+        {
+            if (ActionFailureStore.IsBlocked("FrameCoordination", name))
+            {
+                return false;
+            }
+            FrameCaptureSession frameCaptureSession = CaptureSession(target, created);
+            if (frameCaptureSession != null && frameCaptureSession.Stopped)
+            {
+                return frameCaptureSession.NoChangeNeeded;
+            }
+            return false;
+        }
+
+        private static bool Current(int epoch, Func<bool> admitted)
+        {
+            if (!closed && Volatile.Read(ref generation) == epoch)
+            {
+                return admitted();
+            }
+            return false;
+        }
+
+        // 游戏进程运行多久之后才开始线程协同 测试可以改成 0
+        internal static int StartupSettleMs = 3000;
+        // 提优生效后复查提交线程换没换 先 30 秒一次 之后每 60 秒一次 为 0 时不复查
+        internal static int VerifyLeaseMs = 30000;
+        private const int VerifyRepeatMs = 60000;
+        private const int ForegroundSettleMs = 5000;
+
+        private static bool Wait(int ms, Func<bool> alive)
+        {
+#if PAVISE_SELFTEST
+            if (WaitForTest != null) return WaitForTest(ms, alive);
+#endif
+            for (int i = 0; i < ms; i += 200)
+            {
+                if (!alive())
+                {
+                    return false;
+                }
+                Thread.Sleep(Math.Min(200, ms - i));
+            }
+            return alive();
+        }
+
+        internal sealed class CaptureNotice
+        {
+            internal readonly string Body;
+            internal readonly LogEventSeverity TerminalSeverity;
+
+            internal CaptureNotice(string body, LogEventSeverity terminalSeverity)
+            { Body = body; TerminalSeverity = terminalSeverity; }
+        }
+
+        internal static CaptureNotice WaitingLine(string name, FrameCoordinationSample sample)
+        {
+            LogEventSeverity severity = LogEventSeverity.Warning;
+            if (sample != null)
+            {
+                switch (sample.Issue)
+                {
+                    case FrameCaptureIssue.Canceled:
+                    case FrameCaptureIssue.TargetChanged:
+                    case FrameCaptureIssue.InsufficientEvidence:
+                    case FrameCaptureIssue.ForegroundInterrupted:
+                        severity = LogEventSeverity.Info;
+                        break;
+                    case FrameCaptureIssue.TraceStopFailed:
+                    case FrameCaptureIssue.DecodeFailed:
+                    case FrameCaptureIssue.CaptureFailed:
+                        severity = LogEventSeverity.Error;
+                        break;
+                }
+                if (sample.Valid && sample.NoChangeNeeded) severity = LogEventSeverity.Info;
+            }
+            string textResult = ((sample == null) ? PerformancePolicy.Text("采样暂不可用", "Capture is unavailable") : ((!sample.Valid) ? sample.Detail : (sample.NoChangeNeeded ? UnchangedPriorityLine(sample) : PerformancePolicy.Text("目标线程读取或优先级写入受限，保持原调度", "Thread access or priority writes are blocked; original scheduling retained"))));
+            string eventCount = sample == null ? "" : sample.SkippedReplayRecords > 0
+                ? " replaySkippedRecords=" + sample.SkippedReplayRecords.ToString(CultureInfo.InvariantCulture)
+                : " eventCount=" + sample.Events.ToString(CultureInfo.InvariantCulture);
+            string concatResult = ((sample == null) ? "" : string.Concat(" [reason=", sample.Issue, " traceCode=", sample.TraceCode, sample.TraceStage.Length == 0 ? "" : " traceStage=" + sample.TraceStage, " lostEvents=", sample.LostEvents, eventCount, " sampleCpuMs=", sample.CpuMs.ToString("F1", CultureInfo.InvariantCulture), " systemEvents=", sample.SystemEvents, "]"));
+            return new CaptureNotice("FRAME " + PerformancePolicy.Text("线程协同待命：", "Coordination waiting: ") + name + " | " + textResult + concatResult, severity);
+        }
+
+        private static string UnchangedPriorityLine(FrameCoordinationSample sample)
+        {
+            bool reached = sample.ObservedPresentPriority >= PresentThreadPriority &&
+                (!sample.ObservedWorkerPriority.HasValue || sample.ObservedWorkerPriority >= 1);
+            string detail = reached ? PerformancePolicy.Text("目标线程优先级已达到设定值", "Target threads already meet their priority targets")
+                : PerformancePolicy.Text("按提优规则保留线程原优先级", "Existing thread priorities retained by the boost policy");
+            if (sample.ObservedPresentPriority.HasValue)
+                detail += " presentTid=" + sample.PresentTid + " presentPriority=" + sample.ObservedPresentPriority.Value + " target=" + PresentThreadPriority;
+            if (sample.ObservedWorkerPriority.HasValue)
+                detail += " workerTid=" + sample.WorkerTid + " workerPriority=" + sample.ObservedWorkerPriority.Value + " target=1";
+            return detail;
+        }
+
+        private static void Run(int target, long created, string name, int epoch, Func<bool> admitted,
+            FrameCaptureSession session, Func<int, bool> foregroundOwner)
+        {
+            Func<bool> func = () => Current(epoch, admitted);
+            try
+            {
+                // 等画面起来就采集 只收提交事件 不必避开加载高峰
+                long ageMs = (DateTime.UtcNow.ToFileTimeUtc() - created) / 10000;
+                if (ageMs >= 0 && ageMs < StartupSettleMs && !Wait((int)(StartupSettleMs - ageMs), func)) return;
+                while (func())
+                {
+                    bool restoreSucceeded = Restore();
+                    if (!(restoreSucceeded & FrameCoordinationTrace.Heal()))
+                    {
+                        state = 3;
+                        SetPendingCaptureFailure(session, WaitingLine(name, new FrameCoordinationSample().Reject(FrameCaptureIssue.TraceStopFailed)));
+                        if (!Wait(30000, func))
+                        {
+                            break;
+                        }
+                        continue;
+                    }
+                    if (session == null || CaptureProcessState(target, created) > 0
+                        || !FrameCaptureForeground.IsForeground(target, foregroundOwner))
+                    {
+                        break;
+                    }
+                    if (session.NeedsForegroundStability && !WaitForStableForeground(session, name, func, foregroundOwner)) break;
+                    if (session.Stopped) break;
+                    state = 1;
+                    FrameCoordinationSample frameCoordinationSample = TakeCapture(target, created, func, foregroundOwner);
+                    if (frameCoordinationSample != null && frameCoordinationSample.Issue == FrameCaptureIssue.ForegroundInterrupted)
+                    {
+                        if (func()) ObserveForegroundInterruption(session, frameCoordinationSample, name);
+                        break;
+                    }
+                    if (!func())
+                    {
+                        if (frameCoordinationSample != null && !frameCoordinationSample.Valid && frameCoordinationSample.Issue != FrameCaptureIssue.Canceled && frameCoordinationSample.Issue != FrameCaptureIssue.TargetChanged)
+                        {
+                            ObserveCapture(session, frameCoordinationSample, false);
+                            SetPendingCaptureFailure(session, WaitingLine(name, frameCoordinationSample));
+                        }
+                        break;
+                    }
+                    if (frameCoordinationSample != null && (frameCoordinationSample.Issue == FrameCaptureIssue.Canceled || frameCoordinationSample.Issue == FrameCaptureIssue.TargetChanged))
+                    {
+                        break;
+                    }
+                    if (frameCoordinationSample == null || frameCoordinationSample.Issue == FrameCaptureIssue.CaptureFailed || frameCoordinationSample.Issue == FrameCaptureIssue.DecodeFailed || frameCoordinationSample.Issue == FrameCaptureIssue.TraceStopFailed)
+                    {
+                        ActionFailureStore.Trip("FrameCoordination", name, (frameCoordinationSample == null) ? "Thread capture returned no result" : frameCoordinationSample.Detail);
+                    }
+                    int appliedReleaseVersion;
+                    bool applied;
+                    bool foregroundLost = false;
+                    Func<bool> canApply = delegate
+                    {
+                        if (!func() || foregroundLost) return false;
+                        foregroundLost = !FrameCaptureForeground.IsForeground(target, foregroundOwner);
+                        return !foregroundLost;
+                    };
+                    lock (ThreadPriorityReservation.Gate)
+                    {
+                        appliedReleaseVersion = Volatile.Read(ref priorityReleaseVersion);
+                        applied = frameCoordinationSample != null && frameCoordinationSample.Valid && ApplyIsolated(frameCoordinationSample, canApply, name);
+                    }
+                    if (foregroundLost && func() && !ActionFailureStore.IsBlocked(ActionKey, name))
+                    {
+                        ObserveForegroundInterruption(session, frameCoordinationSample.Reject(FrameCaptureIssue.ForegroundInterrupted), name);
+                        break;
+                    }
+                    ObserveCapture(session, frameCoordinationSample, applied);
+                    if (!applied && (frameCoordinationSample == null || !frameCoordinationSample.PriorityReserved))
+                        SetPendingCaptureFailure(session, WaitingLine(name, frameCoordinationSample));
+                    if (!applied && frameCoordinationSample != null && frameCoordinationSample.PriorityReserved)
+                    {
+                        break;
+                    }
+                    if (!applied && ActionFailureStore.IsBlocked("FrameCoordination", name))
+                    {
+                        // 字典由阶段切换在锁内替换 枚举和保存都要在同一把锁里
+                        lock (captureSessionGate) { session.Stopped = true; SaveCaptureSessions(); }
+                        state = 4;
+                        break;
+                    }
+                    if (!applied)
+                    {
+                        state = ((frameCoordinationSample == null || !frameCoordinationSample.NoChangeNeeded) ? 3 : 0);
+                        if (session.Stopped)
+                        {
+                            break;
+                        }
+                        if (!Wait(session.Retry.DelayMs, func))
+                        {
+                            break;
+                        }
+                        continue;
+                    }
+                    if (session.Stopped)
+                    {
+                        break;
+                    }
+                    SetPendingCaptureFailure(session, null);
+                    state = 2;
+                    Logger.SuccessFormat("线程协同 {0}{1} 进程编号={2} 画面提交={3} 工作线程={4} 采样CPU毫秒={5} 系统事件={6} 丢失事件={7}", "FRAME {0}{1} pid={2} present={3} worker={4} sampleCpuMs={5} systemEvents={6} lostEvents={7}", Logger.Text("线程协同已执行：", "Coordination active: "), name, target, frameCoordinationSample.PresentTid, frameCoordinationSample.WorkerTid, frameCoordinationSample.CpuMs.ToString("F1", CultureInfo.InvariantCulture), frameCoordinationSample.SystemEvents, frameCoordinationSample.LostEvents);
+                    int verifyIn = VerifyLeaseMs, changedTid = 0;
+                    long presenterBirth = frameCoordinationSample.Threads[frameCoordinationSample.PresentTid];
+                    long changedBirth = 0;
+                    while (Wait(LeaseCheckMs, func))
+                    {
+                        bool healthy;
+                        bool priorityReleased;
+                        int leaseState;
+                        lock (ThreadPriorityReservation.Gate)
+                        {
+                            leaseState = LeaseState();
+                            healthy = leaseState == LeaseOk;
+                            int releaseVersion = Volatile.Read(ref priorityReleaseVersion);
+                            priorityReleased = releaseVersion != appliedReleaseVersion && LeaseReturnedByReservation();
+                            if (healthy) appliedReleaseVersion = releaseVersion;
+                        }
+                        if (!healthy)
+                        {
+                            // 换地图 改分辨率时引擎可能重建渲染线程 线程退出不是游戏在接管优先级 放开后由下一轮重新识别
+                            if (!priorityReleased && leaseState == LeaseThreadGone)
+                            {
+                                Logger.Info(Logger.Format("线程协同 {0} | {1}", "FRAME {0} | {1}", name, Logger.Text("提优线程已退出；放开并重新识别", "A boosted thread exited; releasing and identifying again")));
+                            }
+                            else if (!priorityReleased)
+                            {
+                                YieldBoostToGame(session);
+                                Logger.Info(Logger.Format("线程协同 {0} | {1}", "FRAME {0} | {1}", name, Logger.Text("线程状态已变化；恢复自有设置并停止本进程重复提优", "Thread state changed; owned settings restored and repeated boosting stopped for this process")));
+                            }
+                            break;
+                        }
+                        if (VerifyLeaseMs <= 0 || (verifyIn -= LeaseCheckMs) > 0) continue;
+                        // 只看谁在提交画面 不撤提优 连续两次都是同一条新线程才结束租约重新识别
+                        FrameCoordinationSample check = TakeCapture(target, created, func, foregroundOwner);
+                        if (!func()) break;
+                        long observedBirth = PresenterBirth(check, target, created);
+                        bool samePresenter = observedBirth == presenterBirth && observedBirth > 0
+                            && check.PresentTid == frameCoordinationSample.PresentTid;
+                        if (observedBirth == 0 || samePresenter)
+                        {
+                            changedTid = 0;
+                            verifyIn = VerifyRepeatMs;
+                            if (samePresenter && frameCoordinationSample.WorkerTid <= 0 && !session.WorkerProbeDone)
+                            {
+                                FrameCoordinationSample upgraded;
+                                int probe = TryAddWorker(target, created, name, func, canApply, foregroundOwner, session,
+                                    frameCoordinationSample, ref appliedReleaseVersion, out upgraded);
+                                if (probe > 0) frameCoordinationSample = upgraded;
+                                else if (probe < 0) break;
+                            }
+                            continue;
+                        }
+                        if (check.PresentTid == changedTid && observedBirth == changedBirth)
+                        {
+                            Logger.Info(Logger.Format("线程协同 {0} | {1}", "FRAME {0} | {1}", name, Logger.Text("提交线程已更换；放开原线程并重新识别", "Presenting thread changed; releasing the old thread and identifying again")));
+                            break;
+                        }
+                        changedTid = check.PresentTid;
+                        changedBirth = observedBirth;
+                        verifyIn = LeaseCheckMs;
+                    }
+                    break;
+                }
+            }
+            catch (Exception ex)
+            {
+                state = 3;
+                if (session != null)
+                {
+                    ObserveCapture(session, new FrameCoordinationSample
+                    {
+                        Pid = target,
+                        Birth = created
+                    }.Reject(FrameCaptureIssue.CaptureFailed), false);
+                    if (func())
+                    {
+                        ActionFailureStore.Trip("FrameCoordination", name, "Thread capture execution failed: " + ex.Message);
+                        lock (captureSessionGate) { session.Stopped = true; SaveCaptureSessions(); }
+                    }
+                }
+                SetPendingCaptureFailure(session, WaitingLine(name, new FrameCoordinationSample().Reject(FrameCaptureIssue.CaptureFailed, ex.Message)));
+            }
+            finally
+            {
+                if (session != null && (session.Stopped || closed))
+                    lock (captureSessionGate) FinishCaptureFailure(session);
+                Restore();
+                FrameCoordinationTrace.Heal();
+                if (Volatile.Read(ref generation) == epoch)
+                {
+                    state = ((session != null && session.Stopped && !session.NoChangeNeeded) ? 4 : 0);
+                }
+            }
+        }
+
+        private static bool WaitForStableForeground(FrameCaptureSession session, string name, Func<bool> admitted, Func<int, bool> foregroundOwner)
+        {
+            using (var foreground = new FrameCaptureForeground(session.Pid, foregroundOwner))
+            {
+                if (!foreground.Available)
+                {
+                    if (admitted())
+                    {
+                        string reason = Logger.Text("无法监视前台切换", "could not monitor foreground changes");
+                        ActionFailureStore.Trip(ActionKey, name, reason);
+                        var failure = new FrameCoordinationSample().Reject(FrameCaptureIssue.CaptureFailed, reason);
+                        SetPendingCaptureFailure(session, WaitingLine(name, failure));
+                        lock (captureSessionGate) FinishCaptureFailure(session, true);
+                    }
+                    return false;
+                }
+                if (!Wait(ForegroundSettleMs, () => admitted() && foreground.StillForeground())) return false;
+            }
+            lock (captureSessionGate) session.NeedsForegroundStability = false;
+            return true;
+        }
+
+        private static void ObserveForegroundInterruption(FrameCaptureSession session, FrameCoordinationSample sample, string name)
+        {
+            lock (captureSessionGate) session.NeedsForegroundStability = true;
+            if (!sample.TraceStarted) return;
+            ObserveCapture(session, sample, false);
+            SetPendingCaptureFailure(session, WaitingLine(name, sample));
+        }
+
+        internal static bool Apply(FrameCoordinationSample sample, Func<bool> alive)
+        {
+            if (sample != null && sample.LayoutObservation) return false;
+            lock (ThreadPriorityReservation.Gate)
+            lock (mutation)
+            {
+                applyExecutionFailure = null;
+                if (sample != null)
+                {
+                    sample.NoChangeNeeded = false;
+                    sample.PriorityReserved = false;
+                    sample.ObservedPresentPriority = sample.ObservedWorkerPriority = null;
+                }
+                long presentBirth;
+                if (sample == null || !sample.Valid || sample.Pid <= 0 || sample.Birth <= 0 || sample.PresentTid <= 0 || !sample.Threads.TryGetValue(sample.PresentTid, out presentBirth) || presentBirth <= 0 || !alive())
+                {
+                    return false;
+                }
+                long workerBirth = 0;
+                bool hasWorker = sample.WorkerTid > 0 && sample.WorkerTid != sample.PresentTid &&
+                    sample.Threads.TryGetValue(sample.WorkerTid, out workerBirth);
+                bool presentReserved = ThreadPriorityReservation.Contains(sample.Pid, sample.Birth, sample.PresentTid, presentBirth);
+                bool workerReserved = hasWorker && ThreadPriorityReservation.Contains(sample.Pid, sample.Birth, sample.WorkerTid, workerBirth);
+                sample.PriorityReserved = presentReserved || workerReserved;
+                if (presentReserved && (!hasWorker || workerBirth <= 0 || workerReserved)) return false;
+                if (!RestoreLocked()) return false;
+                List<FrameThreadReceipt> list = new List<FrameThreadReceipt>(2);
+                for (int role = 0; role < 2; role++)
+                {
+                    bool present = role == 0;
+                    if (present ? presentReserved : !hasWorker || workerReserved) continue;
+                    var receipt = new FrameThreadReceipt {
+                        Pid = sample.Pid, ProcessBirth = sample.Birth, Tid = present ? sample.PresentTid : sample.WorkerTid,
+                        ThreadBirth = present ? presentBirth : workerBirth, Applied = present ? PresentThreadPriority : 1
+                    };
+                    int priority;
+                    int readResult = platform.Read(receipt, out priority);
+                    if (readResult != 0)
+                    {
+                        if (readResult < 0)
+                        {
+                            applyExecutionFailure = "Thread original state could not be read";
+                        }
+                        return false;
+                    }
+                    if (present) sample.ObservedPresentPriority = priority;
+                    else sample.ObservedWorkerPriority = priority;
+                    if (priority >= -2 && priority < 1)
+                    {
+                        receipt.Original = priority;
+                        list.Add(receipt);
+                    }
+                }
+                if (list.Count == 0)
+                {
+                    sample.NoChangeNeeded = !sample.PriorityReserved;
+                    return false;
+                }
+                string encodeResult = Encode(list);
+                if (!alive())
+                {
+                    return false;
+                }
+                string value2;
+                if (!Settings.SaveStrDurable("FrameCoordinationJournalV1", encodeResult) || !Settings.TryLoadStr("FrameCoordinationJournalV1", out value2) || value2 != encodeResult)
+                {
+                    applyExecutionFailure = "Thread recovery record could not be saved or verified";
+                    return false;
+                }
+                FrameRecoveryBudget.Own("priority", sample.Pid, sample.Birth);
+                foreach (FrameThreadReceipt item in list)
+                {
+                    if (!alive())
+                    {
+                        RestoreLocked();
+                        return false;
+                    }
+                    if (!platform.Set(item, item.Original, item.Applied))
+                    {
+                        int priority2;
+                        int readResult2 = platform.Read(item, out priority2);
+                        if (readResult2 <= 0 && (readResult2 < 0 || priority2 == item.Original || priority2 == item.Applied))
+                        {
+                            applyExecutionFailure = "Thread priority apply or readback failed";
+                        }
+                        RestoreLocked();
+                        return false;
+                    }
+                }
+                if (!FrameMemoryProtection.Apply(list, platform as IFrameThreadMemory, alive))
+                {
+                    applyExecutionFailure = FrameMemoryProtection.ExecutionFailure;
+                    if (!FrameMemoryProtection.Restore())
+                    {
+                        applyExecutionFailure = "Thread memory protection could not be restored";
+                    }
+                    RestoreLocked();
+                    return false;
+                }
+                if (!alive())
+                {
+                    RestoreLocked();
+                    return false;
+                }
+                return true;
+            }
+        }
+
+        internal static bool ApplyIsolated(FrameCoordinationSample sample, Func<bool> alive, string target)
+        {
+            if (sample != null && sample.LayoutObservation) return false;
+            if (sample == null || !sample.Valid || alive == null || !alive() || string.IsNullOrEmpty(target))
+            {
+                return false;
+            }
+            if (HasResidue && !Restore())
+            {
+                return false;
+            }
+            string reason;
+            if (!ActionFailureStore.TryBeginApply("FrameCoordination", target, out reason))
+            {
+                return false;
+            }
+            bool applied = false;
+            string applyExecutionFailureSnapshot = null;
+            try
+            {
+                applied = Apply(sample, alive);
+                applyExecutionFailureSnapshot = applyExecutionFailure;
+            }
+            catch (Exception ex)
+            {
+                applyExecutionFailureSnapshot = ex.Message;
+            }
+            if (applied && ActionFailureStore.CompleteApply("FrameCoordination", target))
+            {
+                return true;
+            }
+            if (applied)
+            {
+                applyExecutionFailureSnapshot = "Thread action completion could not be saved";
+            }
+            if (applyExecutionFailureSnapshot == null)
+            {
+                if (Restore())
+                {
+                    if (sample.NoChangeNeeded || sample.PriorityReserved) ActionFailureStore.CompleteApply("FrameCoordination", target);
+                    else ActionFailureStore.CancelApply("FrameCoordination", target);
+                }
+                else
+                {
+                    ActionFailureStore.Trip("FrameCoordination", target, "Thread restoration is incomplete; new applications stopped");
+                }
+            }
+            else
+            {
+                ActionFailureStore.Trip("FrameCoordination", target, applyExecutionFailureSnapshot);
+                Restore();
+            }
+            return false;
+        }
+
+        private static string Encode(List<FrameThreadReceipt> receipts)
+        {
+            List<string> list = new List<string>();
+            list.Add("v2");
+            List<string> list2 = list;
+            foreach (FrameThreadReceipt receipt in receipts)
+            {
+                list2.Add(receipt.Encode() + "|" + receipt.Applied);
+            }
+            return string.Join(";", list2.ToArray());
+        }
+
+        internal static bool Parse(string text, out List<FrameThreadReceipt> result)
+        {
+            result = new List<FrameThreadReceipt>();
+            if (text == "")
+            {
+                return true;
+            }
+            string[] parts = text.Split(';');
+            if (parts.Length < 2 || parts.Length > 3 || (parts[0] != "v1" && parts[0] != "v2"))
+            {
+                return false;
+            }
+            bool legacy = parts[0] == "v1";
+            HashSet<int> hashSet = new HashSet<int>();
+            for (int i = 1; i < parts.Length; i++)
+            {
+                string[] parts2 = parts[i].Split('|');
+                FrameThreadReceipt frameThreadReceipt = new FrameThreadReceipt();
+                if (parts2.Length != (legacy ? 5 : 6) || !int.TryParse(parts2[0], out frameThreadReceipt.Pid) || !long.TryParse(parts2[1], out frameThreadReceipt.ProcessBirth) || !int.TryParse(parts2[2], out frameThreadReceipt.Tid) || !long.TryParse(parts2[3], out frameThreadReceipt.ThreadBirth) || !int.TryParse(parts2[4], out frameThreadReceipt.Original) || (!legacy && (!int.TryParse(parts2[5], out frameThreadReceipt.Applied) || (frameThreadReceipt.Applied != 1 && frameThreadReceipt.Applied != PresentThreadPriority))) || frameThreadReceipt.Pid <= 0 || frameThreadReceipt.Tid <= 0 || frameThreadReceipt.ProcessBirth <= 0 || frameThreadReceipt.ThreadBirth <= 0 || frameThreadReceipt.Original < -2 || frameThreadReceipt.Original > 0 || !hashSet.Add(frameThreadReceipt.Tid))
+                {
+                    return false;
+                }
+                if (result.Count > 0 && (frameThreadReceipt.Pid != result[0].Pid || frameThreadReceipt.ProcessBirth != result[0].ProcessBirth))
+                {
+                    return false;
+                }
+                result.Add(frameThreadReceipt);
+            }
+            return true;
+        }
+
+        private static bool LeaseHealthy()
+        {
+            return LeaseState() == LeaseOk;
+        }
+
+        private const int LeaseOk = 0, LeaseThreadGone = 1, LeaseChanged = 2;
+
+        // 区分被提优的线程已退出和优先级被别人改动 前者重新识别 后者视为游戏接管 停止重复提优
+        private static int LeaseState()
+        {
+            lock (mutation)
+            {
+                string value;
+                if (!Settings.TryLoadStr(JournalKey, out value) || value.Length == 0) return LeaseChanged;
+                if (value != verifiedLeaseJournal)
+                {
+                    List<FrameThreadReceipt> rows;
+                    if (!Parse(value, out rows)) return LeaseChanged;
+                    verifiedLeaseJournal = value;
+                    verifiedLeaseRows = rows;
+                }
+                bool gone = false;
+                foreach (FrameThreadReceipt item in verifiedLeaseRows)
+                {
+                    int priority;
+                    int read = platform.Read(item, out priority);
+                    if (read > 0) { gone = true; continue; }
+                    if (read != 0 || priority != item.Applied)
+                    {
+                        return LeaseChanged;
+                    }
+                }
+                if (gone) return LeaseThreadGone;
+                return FrameMemoryProtection.Healthy() ? LeaseOk : LeaseChanged;
+            }
+        }
+
+        private static long PresenterBirth(FrameCoordinationSample sample, int target, long created)
+        {
+            long birth;
+            if (sample == null || !sample.Valid || sample.Pid != target || sample.Birth != created || sample.PresentTid <= 0
+                || sample.Threads == null || !sample.Threads.TryGetValue(sample.PresentTid, out birth) || birth <= 0) return 0;
+            return birth;
+        }
+
+        // 提交线程确认稳定后 每局补做一次带调度事件的完整采样 找出最常唤醒提交线程的主逻辑线程一并提优
+        // 超出事件或 CPU 预算 丢事件 没有稳定工作线程都不再重试 本局保持只提优提交线程
+        // 返回 1 已补充 0 保持原状 -1 补充失败且原提优也没能恢复 调用方结束本轮 由下一轮重新识别
+        private static int TryAddWorker(int target, long created, string name, Func<bool> alive, Func<bool> canApply,
+            Func<int, bool> foregroundOwner, FrameCaptureSession session, FrameCoordinationSample current,
+            ref int appliedReleaseVersion, out FrameCoordinationSample upgraded)
+        {
+            upgraded = null;
+            lock (captureSessionGate) session.WorkerProbeDone = true;
+            FrameCoordinationSample full = TakeWorkerCapture(target, created, alive, foregroundOwner);
+            if (!alive()) return 0;
+            if (full == null || !full.Valid || full.WorkerTid <= 0 || full.PresentTid != current.PresentTid
+                || PresenterBirth(full, target, created) != current.Threads[current.PresentTid])
+            {
+                string outcome = full == null ? Logger.Text("采样不可用", "capture unavailable")
+                    : !full.Valid ? full.Issue + " " + full.Detail
+                    : full.WorkerTid <= 0 ? Logger.Text("没有稳定的主逻辑线程", "no stable main thread")
+                    : Logger.Text("提交线程不一致", "presenting thread differs");
+                Logger.Info(Logger.Format("线程协同 {0} | {1}{2} 采样CPU毫秒={3}", "FRAME {0} | {1}{2} sampleCpuMs={3}", name,
+                    Logger.Text("本局不补充主逻辑线程：", "Main-thread boost not added this session: "), outcome,
+                    full == null ? "0" : full.CpuMs.ToString("F1", CultureInfo.InvariantCulture)));
+                return 0;
+            }
+            bool applied, restored = false;
+            lock (ThreadPriorityReservation.Gate)
+            {
+                appliedReleaseVersion = Volatile.Read(ref priorityReleaseVersion);
+                applied = ApplyIsolated(full, canApply, name);
+                if (!applied) restored = ApplyIsolated(current, canApply, name);
+            }
+            if (!applied)
+            {
+                Logger.Info(Logger.Format("线程协同 {0} | {1}", "FRAME {0} | {1}", name,
+                    restored ? Logger.Text("主逻辑线程提优未生效；保持只提优提交线程", "Main-thread boost was not applied; keeping the presenting-thread boost")
+                        : Logger.Text("主逻辑线程提优未生效；放开并重新识别", "Main-thread boost was not applied; releasing and identifying again")));
+                return restored ? 0 : -1;
+            }
+            Logger.SuccessFormat("线程协同 {0} | 已补充主逻辑线程 工作线程={1} 采样CPU毫秒={2} 系统事件={3} 丢失事件={4}",
+                "FRAME {0} | Main thread added worker={1} sampleCpuMs={2} systemEvents={3} lostEvents={4}",
+                name, full.WorkerTid, full.CpuMs.ToString("F1", CultureInfo.InvariantCulture), full.SystemEvents, full.LostEvents);
+            upgraded = full;
+            return 1;
+        }
+
+        private static FrameCoordinationSample TakeWorkerCapture(int target, long created, Func<bool> alive, Func<int, bool> foregroundOwner)
+        {
+#if PAVISE_SELFTEST
+            // 测试替换了常规采样却没给完整采样替身时不做真实采集
+            if (WorkerCaptureForTest != null) return WorkerCaptureForTest(target, created, alive);
+            if (CaptureForTest != null) return null;
+#endif
+            return FrameCoordinationSampler.Capture(target, created, alive, FrameLayoutCapture.None, presenterOnly: false, foregroundOwner: foregroundOwner);
+        }
+
+        internal static bool Restore()
+        {
+            lock (mutation)
+            {
+                return RestoreLocked();
+            }
+        }
+
+        internal static void SyncAutomaticPhase(long gameSerial, int target, long created, string materialConfig)
+        {
+            lock (captureSessionGate)
+            {
+                if (!FrameRecoveryBudget.Sync(gameSerial, target, created, materialConfig)) return;
+                string phase = FrameRecoveryBudget.Cycle(target, created);
+                if (phase == capturePhase) return;
+                if (capturePhase != null)
+                {
+                    foreach (FrameCaptureSession session in captureSessions.Values) FinishCaptureFailure(session);
+                    // 已结束的游戏会话不能再进入 只保留本局切回旧配置时需要的采集额度
+                    if (gameSerial != capturePhaseSerial) capturePhases.Clear();
+                    else if (captureSessions.Count != 0)
+                        capturePhases[capturePhase] = new Dictionary<int, FrameCaptureSession>(captureSessions);
+                    captureSessions.Clear();
+                    Dictionary<int, FrameCaptureSession> previous;
+                    if (capturePhases.TryGetValue(phase, out previous))
+                    {
+                        foreach (var row in previous) captureSessions[row.Key] = row.Value;
+                        capturePhases.Remove(phase);
+                    }
+                    captureSessionsLoaded = true;
+                }
+                capturePhase = phase;
+                capturePhaseSerial = gameSerial;
+            }
+        }
+
+        private static bool LeaseReturnedByReservation()
+        {
+            lock (mutation)
+            {
+                string raw;
+                List<FrameThreadReceipt> rows;
+                if (!Settings.TryLoadStr(JournalKey, out raw) || !Parse(raw, out rows)) return false;
+                foreach (FrameThreadReceipt row in rows)
+                {
+                    if (ThreadPriorityReservation.Contains(row.Pid, row.ProcessBirth, row.Tid, row.ThreadBirth)) continue;
+                    int priority;
+                    if (platform.Read(row, out priority) != 0 || priority != row.Applied) return false;
+                }
+                // 部分读取结果不能掩盖同一个五秒窗口中其他线程的所有权变化
+
+                return FrameMemoryProtection.HealthyOutsideReservation();
+            }
+        }
+
+        internal static bool ReleaseReservedPriority()
+        {
+            if (!HasResidue) return true;
+            return FrameRecoveryBudget.Run("priority", ReleaseReservedPriorityCore,
+                delegate { string raw; return Settings.TryLoadStr(JournalKey, out raw) && raw.Length == 0; });
+        }
+
+        private static bool ReleaseReservedPriorityCore()
+        {
+            lock (ThreadPriorityReservation.Gate)
+            lock (mutation)
+            {
+                string raw;
+                List<FrameThreadReceipt> rows;
+                if (!Settings.TryLoadStr(JournalKey, out raw) || !Parse(raw, out rows)) return false;
+                List<FrameThreadReceipt> remaining = new List<FrameThreadReceipt>();
+                bool matched = false;
+                foreach (FrameThreadReceipt row in rows)
+                {
+                    if (!ThreadPriorityReservation.Contains(row.Pid, row.ProcessBirth, row.Tid, row.ThreadBirth))
+                    {
+                        remaining.Add(row);
+                        continue;
+                    }
+                    if (!matched) Interlocked.Increment(ref priorityReleaseVersion);
+                    matched = true;
+                    int priority;
+                    int read = platform.Read(row, out priority);
+                    if (read < 0 || (read == 0 && priority == row.Applied && !platform.Set(row, row.Applied, row.Original))) return false;
+                }
+                if (!FrameMemoryProtection.ReleaseReservedPriority()) return false;
+                if (!matched) return true;
+                string next = remaining.Count == 0 ? "" : Encode(remaining);
+                string check;
+                return Settings.TryLoadStr(JournalKey, out check) && check == raw && Settings.SaveStrDurable(JournalKey, next)
+                    && Settings.TryLoadStr(JournalKey, out check) && check == next;
+            }
+        }
+
+        private static void YieldBoostToGame(FrameCaptureSession session)
+        {
+            lock (captureSessionGate)
+            {
+                // 所有权变化后保留只读采样 禁止备用候选覆盖外部改动
+
+                session.Stopped = true;
+                session.NoChangeNeeded = true;
+                session.Failures = 0;
+                session.LastAttemptInterrupted = false;
+                SaveCaptureSessions();
+            }
+        }
+
+        private static bool RestoreLocked()
+        {
+            verifiedLeaseJournal = null;
+            verifiedLeaseRows = null;
+            FrameRecoveryBudget.ObserveExit(CaptureProcessState);
+            bool restoreSucceeded = FrameMemoryProtection.Restore();
+            string raw;
+            if (Settings.TryLoadStr(JournalKey, out raw) && raw.Length == 0) return restoreSucceeded;
+            return FrameRecoveryBudget.Run("priority", RestorePriorityCore) && restoreSucceeded;
+        }
+
+        private static bool RestorePriorityCore()
+        {
+            string value;
+            List<FrameThreadReceipt> result;
+            if (!Settings.TryLoadStr("FrameCoordinationJournalV1", out value) || !Parse(value, out result))
+            {
+                return false;
+            }
+            if (value.Length == 0)
+            {
+                return true;
+            }
+            bool allRestored = true;
+            foreach (FrameThreadReceipt item in result)
+            {
+                int priority;
+                int readResult = platform.Read(item, out priority);
+                if (readResult < 0)
+                {
+                    allRestored = false;
+                }
+                else if (readResult == 0 && priority == item.Applied && !platform.Set(item, item.Applied, item.Original))
+                {
+                    allRestored = false;
+                }
+            }
+            string value2;
+            bool journalCleared = allRestored && Settings.TryLoadStr("FrameCoordinationJournalV1", out value2) && value2 == value && Settings.SaveStr("FrameCoordinationJournalV1", "") && Settings.TryLoadStr("FrameCoordinationJournalV1", out value2) && value2.Length == 0;
+            return journalCleared;
+        }
+
+        internal static bool ReleaseExcept(int keepPid, long keepBirth)
+        {
+            lock (sync)
+            {
+                List<FrameThreadReceipt> result = null;
+                string value;
+                bool keepOwnedRenderer = keepPid > 0 && pid == keepPid && birth == keepBirth && Settings.TryLoadStr("FrameCoordinationJournalV1", out value) && Parse(value, out result);
+                if (keepOwnedRenderer)
+                {
+                    foreach (FrameThreadReceipt item in result)
+                    {
+                        if (item.Pid != keepPid || item.ProcessBirth != keepBirth)
+                        {
+                            keepOwnedRenderer = false;
+                        }
+                    }
+                    if (keepOwnedRenderer)
+                    {
+                        return true;
+                    }
+                }
+                Interlocked.Increment(ref generation);
+                state = 0;
+            }
+            bool restoreSucceeded = Restore();
+            return restoreSucceeded & FrameCoordinationTrace.Heal();
+        }
+
+        internal static bool Close(int timeout)
+        {
+            Stopwatch stopwatch = Stopwatch.StartNew();
+            Task<bool> pending;
+            lock (sync)
+            {
+                closed = true;
+                Interlocked.Increment(ref generation);
+                Thread thread = worker, observer = leaseObserver;
+                if (thread == Thread.CurrentThread || observer == Thread.CurrentThread) return false;
+                // ETW 停止可能阻塞 由清理任务持有会话并结清回执
+                if (closeTask == null || closeTask.IsCompleted)
+                    closeTask = Task.Run(() => CloseCore(thread, observer, stopwatch, timeout));
+                pending = closeTask;
+            }
+            return pending.Wait(RemainingCloseMs(stopwatch, timeout)) && pending.Result;
+        }
+
+        private static int RemainingCloseMs(Stopwatch stopwatch, int timeout)
+        { return (int)Math.Max(0L, timeout - stopwatch.ElapsedMilliseconds); }
+
+        private static bool CloseCore(Thread thread, Thread observer, Stopwatch stopwatch, int timeout)
+        {
+            bool result = FrameCoordinationTrace.CloseIdentity(RemainingCloseMs(stopwatch, timeout));
+            if (thread != null && thread.IsAlive && !thread.Join(RemainingCloseMs(stopwatch, timeout)))
+            {
+                return false;
+            }
+            if (observer != null && observer.IsAlive && !observer.Join(RemainingCloseMs(stopwatch, timeout)))
+            {
+                return false;
+            }
+            FinishCaptureFailures();
+            bool restoreSucceeded = Restore();
+            if (restoreSucceeded & FrameCoordinationTrace.Heal() & FrameCaptureReservation.StopRuntime())
+            {
+                return result;
+            }
+            return false;
+        }
+
+        internal static bool HealFromCrash()
+        { return HealFromCrash(true); }
+
+        internal static bool HealFromCrash(bool recoverReservation)
+        {
+            return FrameCoordinationTrace.Heal() & (!recoverReservation || FrameCaptureReservation.Recover()) & Restore();
+        }
+
+        internal static void EnsureObserver(int target, long created, string name, Func<bool> admitted)
+        {
+            if (target <= 0 || created <= 0 || admitted == null || !admitted())
+            {
+                return;
+            }
+            ThreadLayoutCaptureRequest request = Volatile.Read(ref layoutObservation);
+            if (request == null || request.Pid != target || request.Birth != created) return;
+            if (!request.NeedsCapture(AutoCores.NowTicks)) return;
+            lock (sync)
+            {
+                if (closed)
+                {
+                    return;
+                }
+                if (worker != null && worker.IsAlive)
+                {
+                    if (!observing && pid == target && birth == created && state == 2)
+                    {
+                        // 提优已生效 在租约期内另开只读观察 不为采集撤回提优
+                        StartLeaseObserverLocked(target, created, admitted, request);
+                        return;
+                    }
+                    // 提优正在采集或写入 等它有结果再决定 不打断也不撤回
+                    if (!observing && pid == target && birth == created && state == 1) return;
+                    if ((observing && (pid != target || birth != created))
+                        || (!observing && object.ReferenceEquals(request, Volatile.Read(ref layoutObservation))
+                            && request.NeedsCapture(AutoCores.NowTicks)))
+                    {
+                        Interlocked.Increment(ref generation);
+                    }
+                    return;
+                }
+                int stage;
+                if (object.ReferenceEquals(request, Volatile.Read(ref layoutObservation))
+                    && request.TryBegin(AutoCores.NowTicks, out stage))
+                {
+                    pid = target;
+                    birth = created;
+                    observing = true;
+                    int epoch = Interlocked.Increment(ref generation);
+                    try
+                    {
+                        worker = new Thread((ThreadStart)delegate
+                        {
+                            Observe(target, created, epoch, admitted, request, stage);
+                        });
+                        worker.IsBackground = true;
+                        worker.Name = "Velox.FrameObserver";
+                        worker.Priority = ThreadPriority.BelowNormal;
+                        worker.Start();
+                    }
+                    catch (Exception error)
+                    {
+                        observing = false;
+                        worker = null;
+                        state = 3;
+                        request.Complete(stage, new FrameCoordinationSample { Pid = target, Birth = created, LayoutObservation = true }
+                            .Reject(FrameCaptureIssue.CaptureFailed, Logger.Text("观察线程启动失败：", "Observer thread failed to start: ") + error.GetType().Name + " " + error.Message));
+                    }
+                }
+            }
+        }
+
+        internal static void ReleaseObserver()
+        {
+            lock (sync)
+            {
+                // 租约期观察只撤自己的代次 不能连带撤回提优
+                Interlocked.Increment(ref leaseObserverEpoch);
+                if (observing && worker != null && worker.IsAlive)
+                {
+                    Interlocked.Increment(ref generation);
+                }
+            }
+        }
+
+        internal static bool ReleaseBoost(int observedPid, long observedBirth)
+        {
+            bool keepObservation;
+            lock (sync)
+            {
+                keepObservation = observing && worker != null && worker.IsAlive && observedPid > 0 && pid == observedPid && birth == observedBirth;
+                if (!keepObservation)
+                {
+                    Interlocked.Increment(ref generation);
+                    state = 0;
+                }
+            }
+            bool restoreSucceeded = Restore();
+            if (!keepObservation)
+            {
+                restoreSucceeded &= FrameCoordinationTrace.Heal();
+            }
+            return restoreSucceeded;
+        }
+
+        // 调用方持有 sync 且提优租约正在生效 提优代次改变 观察资格撤销或进程退出都会停下本次采集
+        private static void StartLeaseObserverLocked(int target, long created, Func<bool> admitted, ThreadLayoutCaptureRequest request)
+        {
+            if (leaseObserver != null && leaseObserver.IsAlive) return;
+            int stage;
+            if (!object.ReferenceEquals(request, Volatile.Read(ref layoutObservation))
+                || !request.TryBegin(AutoCores.NowTicks, out stage)) return;
+            int lease = Volatile.Read(ref generation);
+            int epoch = Interlocked.Increment(ref leaseObserverEpoch);
+            Func<bool> alive = () => Volatile.Read(ref leaseObserverEpoch) == epoch && Current(lease, admitted);
+            try
+            {
+                leaseObserver = new Thread((ThreadStart)delegate
+                {
+                    ObserveDuringLease(target, created, alive, request, stage);
+                });
+                leaseObserver.IsBackground = true;
+                leaseObserver.Name = "Velox.FrameLeaseObserver";
+                leaseObserver.Priority = ThreadPriority.BelowNormal;
+                leaseObserver.Start();
+            }
+            catch (Exception error)
+            {
+                leaseObserver = null;
+                request.Complete(stage, new FrameCoordinationSample { Pid = target, Birth = created, LayoutObservation = true }
+                    .Reject(FrameCaptureIssue.CaptureFailed, Logger.Text("观察线程启动失败：", "Observer thread failed to start: ") + error.GetType().Name + " " + error.Message));
+            }
+        }
+
+        private static void ObserveDuringLease(int target, long created, Func<bool> alive, ThreadLayoutCaptureRequest request, int stage)
+        {
+            try
+            {
+                TakeObserverCapture(target, created, alive, request, stage);
+            }
+            catch (Exception ex)
+            {
+                request.Cancel(ex.GetType().Name + " " + ex.Message);
+            }
+            finally
+            {
+                lock (sync)
+                {
+                    if (object.ReferenceEquals(leaseObserver, Thread.CurrentThread)) leaseObserver = null;
+                }
+            }
+        }
+
+        private static void Observe(int target, long created, int epoch, Func<bool> admitted, ThreadLayoutCaptureRequest request, int stage)
+        {
+            Func<bool> func = () => Current(epoch, admitted);
+            try
+            {
+                state = 1;
+                TakeObserverCapture(target, created, func, request, stage);
+            }
+            catch (Exception ex)
+            {
+                request.Cancel(ex.GetType().Name + " " + ex.Message);
+            }
+            finally
+            {
+                lock (sync)
+                {
+                    if (Volatile.Read(ref generation) == epoch) state = 0;
+                    if (object.ReferenceEquals(worker, Thread.CurrentThread)) { worker = null; observing = false; }
+                }
+            }
+        }
+
+        private static FrameCaptureSession CaptureSession(int target, long created)
+        {
+            lock (captureSessionGate)
+            {
+                if (!LoadCaptureSessions())
+                {
+                    return null;
+                }
+                FrameCaptureSession value;
+                if (captureSessions.TryGetValue(target, out value) && value.Birth == created)
+                {
+                    return value;
+                }
+                if (value != null)
+                {
+                    if (CaptureProcessState(target, created) != 0)
+                    {
+                        return null;
+                    }
+                    FinishCaptureFailure(value);
+                    captureSessions.Remove(target);
+                }
+                if (captureSessions.Count >= 64)
+                {
+                    List<int> list = new List<int>();
+                    foreach (KeyValuePair<int, FrameCaptureSession> captureSession in captureSessions)
+                    {
+                        if (CaptureProcessState(captureSession.Key, captureSession.Value.Birth) > 0)
+                        {
+                            list.Add(captureSession.Key);
+                        }
+                    }
+                    foreach (int item in list)
+                    {
+                        FinishCaptureFailure(captureSessions[item]);
+                        captureSessions.Remove(item);
+                    }
+                    if (captureSessions.Count >= 64)
+                    {
+                        return null;
+                    }
+                }
+                value = new FrameCaptureSession(target, created);
+                captureSessions[target] = value;
+                return value;
+            }
+        }
+
+        private static bool LoadCaptureSessions()
+        {
+            if (captureSessionsLoaded)
+            {
+                return !captureSessionStoreFailed;
+            }
+            captureSessionsLoaded = true;
+            string value;
+            if (!Settings.TryLoadStr("FrameCoordinationCaptureSessionsV1", out value))
+            {
+                return CaptureSessionLoadFailed();
+            }
+            if (value.Length == 0)
+            {
+                return true;
+            }
+            string[] valueParts = value.Split(';');
+            bool firstVersion = valueParts[0] == "v1";
+            bool legacy = firstVersion || valueParts[0] == "v2";
+            bool storesForeground = valueParts[0] == "v4";
+            if ((!legacy && valueParts[0] != "v3" && !storesForeground) || valueParts.Length > 65)
+            {
+                return CaptureSessionLoadFailed();
+            }
+            int storedLimit = firstVersion ? 3 : MaxCaptureFailures;
+            int failureIndex = legacy ? 3 : 2;
+            for (int i = 1; i < valueParts.Length; i++)
+            {
+                string[] parts = valueParts[i].Split('|');
+                int pid, failures, stopped, noChangeNeeded, oldFlag, interrupted = 0;
+                long birth;
+                if (parts.Length != failureIndex + (storesForeground ? 4 : 3) || !int.TryParse(parts[0], out pid) || pid <= 0
+                    || !long.TryParse(parts[1], out birth) || birth <= 0
+                    || (legacy && (!int.TryParse(parts[2], out oldFlag) || (oldFlag != 0 && oldFlag != 1)))
+                    || !int.TryParse(parts[failureIndex], out failures) || failures < 0 || failures > storedLimit
+                    || !int.TryParse(parts[failureIndex + 1], out stopped) || (stopped != 0 && stopped != 1)
+                    || !int.TryParse(parts[failureIndex + 2], out noChangeNeeded) || (noChangeNeeded != 0 && noChangeNeeded != 1)
+                    || (storesForeground && (!int.TryParse(parts[failureIndex + 3], out interrupted)
+                        || (interrupted != 0 && (interrupted != 1 || failures == 0 || noChangeNeeded != 0))))
+                    || (failures == storedLimit && stopped == 0) || (noChangeNeeded != 0 && stopped == 0)
+                    || captureSessions.ContainsKey(pid))
+                {
+                    return CaptureSessionLoadFailed();
+                }
+                captureSessions[pid] = new FrameCaptureSession(pid, birth)
+                {
+                    Failures = firstVersion && failures == storedLimit ? MaxCaptureFailures : failures,
+                    Stopped = stopped != 0,
+                    NoChangeNeeded = noChangeNeeded != 0,
+                    LastAttemptInterrupted = interrupted != 0,
+                    NeedsForegroundStability = interrupted != 0,
+                    LastFailureKey = interrupted == 0 ? null : "lib.runtime.capture.foregroundInterrupted"
+                };
+            }
+            return true;
+        }
+
+        private static bool CaptureSessionLoadFailed()
+        {
+            captureSessions.Clear();
+            captureSessionStoreFailed = true;
+            Logger.Warn(Logger.Format("线程协同 {0}", "FRAME {0}", Logger.Text("采样状态无法读取，保留系统调度", "Capture state is unreadable; system scheduling retained")));
+            return false;
+        }
+
+        private static void SaveCaptureSessions()
+        {
+            List<string> list = new List<string>();
+            list.Add("v4");
+            List<string> list2 = list;
+            foreach (FrameCaptureSession value2 in captureSessions.Values)
+            {
+                if (value2.Failures != 0 || value2.Stopped)
+                {
+                    list2.Add(value2.Pid.ToString(CultureInfo.InvariantCulture) + "|" + value2.Birth.ToString(CultureInfo.InvariantCulture) + "|" + value2.Failures.ToString(CultureInfo.InvariantCulture) + "|" + (value2.Stopped ? "1" : "0") + "|" + (value2.NoChangeNeeded ? "1" : "0") + "|" + (value2.LastAttemptInterrupted ? "1" : "0"));
+                }
+            }
+            string joinResult = ((list2.Count == 1) ? "" : string.Join(";", list2.ToArray()));
+            string value;
+            if (Settings.SaveStr("FrameCoordinationCaptureSessionsV1", joinResult) && Settings.TryLoadStr("FrameCoordinationCaptureSessionsV1", out value) && value == joinResult)
+            {
+                return;
+            }
+            captureSessionStoreFailed = true;
+            foreach (FrameCaptureSession value3 in captureSessions.Values)
+            {
+                value3.Stopped = true;
+            }
+        }
+
+        private static void SetPendingCaptureFailure(FrameCaptureSession session, CaptureNotice failure)
+        {
+            if (session == null) return;
+            lock (captureSessionGate)
+            {
+                session.PendingFailure = failure;
+                if (failure == null)
+                {
+                    session.CaptureFailureLogged = false;
+                }
+                else if (!session.Stopped && !session.CaptureFailureLogged && failure.TerminalSeverity != LogEventSeverity.Info)
+                {
+                    session.CaptureFailureLogged = true;
+                    Logger.Info(failure.Body);
+                }
+            }
+        }
+
+        private static void FinishCaptureFailure(FrameCaptureSession session, bool terminalFailure = false)
+        {
+            CaptureNotice failure = session.PendingFailure;
+            if (failure == null) return;
+            session.PendingFailure = null;
+            string line = Logger.Format("{0} | {1}", "{0} | {1}", failure.Body,
+                session.Stopped && session.NoChangeNeeded ? Logger.Text("采样确认无需提优", "Capture confirmed no boost needed")
+                    : session.Stopped || terminalFailure ? Logger.Text("本阶段停止采集", "Capture stopped for this phase")
+                    : Logger.Text("采集已放弃", "Capture abandoned"));
+            LogEventSeverity severity = session.Stopped || terminalFailure ? failure.TerminalSeverity : LogEventSeverity.Info;
+            if (severity == LogEventSeverity.Error) Logger.Error(line);
+            else if (severity == LogEventSeverity.Warning) Logger.Warn(line);
+            else Logger.Info(line);
+        }
+
+        internal static void FinishCaptureFailures()
+        {
+            lock (captureSessionGate)
+                foreach (FrameCaptureSession session in captureSessions.Values) FinishCaptureFailure(session);
+        }
+
+        private static void ObserveCapture(FrameCaptureSession session, FrameCoordinationSample sample, bool applied)
+        {
+            if (sample != null && sample.LayoutObservation) return;
+            if (sample != null && sample.PriorityReserved && !applied) return;
+            lock (captureSessionGate)
+            {
+                bool stopped = session.Stopped;
+                bool noChangeNeeded = session.NoChangeNeeded;
+                int failures = session.Failures;
+                if (sample != null && sample.Valid && (applied || sample.NoChangeNeeded))
+                {
+                    session.Failures = 0;
+                    session.LastAttemptInterrupted = false;
+                    session.LastFailureKey = null;
+                    session.Retry.Reset();
+                    if (sample.NoChangeNeeded)
+                    {
+                        session.NoChangeNeeded = true;
+                        session.Stopped = true;
+                    }
+                }
+                else
+                {
+                    FrameCaptureIssue frameCaptureIssue = ((sample == null) ? FrameCaptureIssue.CaptureFailed : sample.Issue);
+                    if (frameCaptureIssue == FrameCaptureIssue.Canceled || frameCaptureIssue == FrameCaptureIssue.TargetChanged)
+                    {
+                        return;
+                    }
+                    session.LastAttemptInterrupted = frameCaptureIssue == FrameCaptureIssue.ForegroundInterrupted;
+                    if (!session.LastAttemptInterrupted) session.Retry.Observe(sample);
+                    session.LastFailureKey = sample == null ? "lib.runtime.capture.failed"
+                        : sample.Valid ? "lib.runtime.thread.write" : sample.LibraryFailureKey();
+                    // 切屏打断的窗口不算失败 回到前台稳定后重采
+                    if (!session.LastAttemptInterrupted && session.Failures < MaxCaptureFailures)
+                    {
+                        session.Failures++;
+                    }
+                    if (session.Failures >= MaxCaptureFailures)
+                    {
+                        session.Stopped = true;
+                    }
+                }
+                if (stopped != session.Stopped || noChangeNeeded != session.NoChangeNeeded || failures != session.Failures)
+                {
+                    SaveCaptureSessions();
+                }
+            }
+        }
+
+        internal static string FinalFailureKey(int target, long created)
+        {
+            lock (captureSessionGate)
+            {
+                if (captureSessionStoreFailed) return "lib.runtime.capture.unavailable";
+                FrameCaptureSession session;
+                return captureSessions.TryGetValue(target, out session) && session.Birth == created
+                    && session.Stopped && !session.NoChangeNeeded ? session.LastFailureKey : null;
+            }
+        }
+
+        internal static bool IdentificationExhausted(int target, long created, string name)
+        {
+            if (target <= 0 || created <= 0 || string.IsNullOrEmpty(name))
+            {
+                return false;
+            }
+            lock (captureSessionGate)
+            {
+                FrameCaptureSession value;
+                if (!LoadCaptureSessions() || !captureSessions.TryGetValue(target, out value) || value.Birth != created
+                    || !value.Stopped || value.NoChangeNeeded || value.NeedsForegroundStability)
+                {
+                    return false;
+                }
+            }
+            return !ActionFailureStore.IsBlocked("FrameCoordination", name);
+        }
+
+        internal static bool ForegroundInterruptedFallback(int target, long created)
+        {
+            lock (captureSessionGate)
+            {
+                FrameCaptureSession session;
+                return LoadCaptureSessions() && captureSessions.TryGetValue(target, out session) && session.Birth == created
+                    && session.Stopped && session.LastAttemptInterrupted;
+            }
+        }
+
+        private static int CaptureProcessState(int target, long created)
+        {
+#if PAVISE_SELFTEST
+            if (ProcessStateForTest != null) return ProcessStateForTest(target, created);
+#endif
+            return NativeFrameThreads.ProcessState(target, created);
+        }
+
+        private static FrameCoordinationSample TakeCapture(int target, long created, Func<bool> alive, Func<int, bool> foregroundOwner)
+        {
+#if PAVISE_SELFTEST
+            if (CaptureForTest != null) return CaptureForTest(target, created, alive);
+#endif
+            return FrameCoordinationSampler.Capture(target, created, alive, FrameLayoutCapture.None, presenterOnly: true, foregroundOwner: foregroundOwner);
+        }
+
+#if PAVISE_SELFTEST
+        private static FrameCoordinationSample TakeObserverCapture(int target, long created, Func<bool> alive)
+        { return TakeObserverCapture(target, created, alive, Volatile.Read(ref layoutObservation)); }
+
+        private static FrameCoordinationSample TakeObserverCapture(int target, long created, Func<bool> alive, ThreadLayoutCaptureRequest request)
+        {
+            int stage;
+            if (request == null || !object.ReferenceEquals(request, Volatile.Read(ref layoutObservation))
+                || request.Pid != target || request.Birth != created || !request.TryBegin(AutoCores.NowTicks, out stage))
+            {
+                // 观察入口只消费本次角色采集预算 等待 在途 耗尽及取消均不另开会话
+                bool changed = request != null && (request.Pid != target || request.Birth != created);
+                return new FrameCoordinationSample { Pid = target, Birth = created, LayoutObservation = true }
+                    .Reject(changed ? FrameCaptureIssue.TargetChanged : FrameCaptureIssue.Canceled,
+                        changed ? Logger.Text("观察请求身份不匹配，未启动采集", "observation request identity mismatch; capture not started") : Logger.Text("尚未取得本次角色观察预算，未启动采集", "role observation budget for this round not obtained yet; capture not started"));
+            }
+            return TakeObserverCapture(target, created, alive, request, stage);
+        }
+
+#endif
+        private static FrameCoordinationSample TakeObserverCapture(int target, long created, Func<bool> alive, ThreadLayoutCaptureRequest request, int stage)
+        {
+            FrameCoordinationSample sample = null;
+            try
+            {
+                if (!alive() || !object.ReferenceEquals(request, Volatile.Read(ref layoutObservation)))
+                    return sample = new FrameCoordinationSample { Pid = target, Birth = created, LayoutObservation = true }
+                        .Reject(FrameCaptureIssue.Canceled, Logger.Text("本次观察开始前资格已撤销，未启动采集", "eligibility revoked before this observation began; capture not started"));
+                // 恢复失败也结算本次有限观察 不能靠反复重建观察线程绕过预算
+                // 只识别谁在提交画面 线程优先级不影响结论 租约期内的观察不撤回提优
+                bool keepBoost = object.ReferenceEquals(Volatile.Read(ref leaseObserver), Thread.CurrentThread);
+                if (!((keepBoost || Restore()) & FrameCoordinationTrace.Heal()))
+                    return sample = new FrameCoordinationSample { Pid = target, Birth = created, LayoutObservation = true }
+                        .Reject(FrameCaptureIssue.TraceStopFailed, Logger.Text("既有线程或采集通道恢复尚未核验，未启动本次采集", "restore of existing threads or the capture channel not verified yet; this capture not started"));
+                sample = FrameCoordinationSampler.Capture(target, created, alive, request.Capture);
+                return sample;
+            }
+            catch (Exception ex)
+            {
+                return sample = new FrameCoordinationSample { Pid = target, Birth = created, LayoutObservation = true }
+                    .Reject(FrameCaptureIssue.CaptureFailed, ex.GetType().Name + " " + ex.Message);
+            }
+            finally { request.Complete(stage, sample); }
+        }
+
+#if PAVISE_SELFTEST
+        internal static Func<int, long, Func<bool>, FrameCoordinationSample> CaptureForTest;
+        internal static Func<int, long, Func<bool>, FrameCoordinationSample> WorkerCaptureForTest;
+        internal static Func<int, Func<bool>, bool> WaitForTest;
+        internal static Func<int, long, int> ProcessStateForTest;
+        internal static bool DrainWorkerForTest(int timeout)
+        {
+            Thread current, observer; lock (sync) { current = worker; observer = leaseObserver; }
+            return (current == null || !current.IsAlive || current != Thread.CurrentThread && current.Join(timeout))
+                && (observer == null || !observer.IsAlive || observer != Thread.CurrentThread && observer.Join(timeout));
+        }
+        internal static void ResetWorkerForTest()
+        {
+            if (!DrainWorkerForTest(1000)) throw new InvalidOperationException("Capture test worker has not stopped");
+            lock (sync) { closed = false; worker = null; leaseObserver = null; pid = 0; birth = 0; state = 0; ++generation; observing = false; }
+            ResetCaptureSessionsForTest();
+            CaptureForTest = null; WorkerCaptureForTest = null; WaitForTest = null; ProcessStateForTest = null;
+        }
+        internal static void ResetCaptureSessionsForTest()
+        { lock (captureSessionGate) { captureSessions.Clear(); captureSessionsLoaded = captureSessionStoreFailed = false; } }
+        internal static FrameCaptureSession CaptureSessionForTest(int target, long created) { return CaptureSession(target, created); }
+        internal static void SetPlatformForTest(IFrameThreads replacement)
+        { platform = replacement ?? new NativeFrameThreads(); FrameMemoryProtection.SetPlatformForTest(platform as IFrameThreadMemory); }
+#endif
+    }
+}
