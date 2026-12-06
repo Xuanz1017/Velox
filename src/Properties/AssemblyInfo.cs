@@ -5,7 +5,7 @@ using System.Runtime.Versioning;
 using System.Security;
 using System.Security.Permissions;
 
-[assembly: AssemblyCompany("bdth")]
+[assembly: AssemblyCompany("Velox")]
 [assembly: AssemblyCopyright("Copyright 2026 bdth; modifications Copyright 2026 Xx")]
 [assembly: AssemblyDescription("Windows game resource scheduling utility")]
 [assembly: AssemblyTitle("Velox Auto")]
