@@ -873,6 +873,8 @@ namespace PaviseApp
 
         private PillButton btnAuditStart;
 
+        private PillButton btnAuditLog;
+
         private Label lblAuditStatus;
 
         private PillButton btnAuditRun;

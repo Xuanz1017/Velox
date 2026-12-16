@@ -50,10 +50,24 @@ namespace PaviseApp
             SetToolbarVisible(false);
             int width = Theme.S(184);
             int height = Theme.S(38);
-            btnAuditStart.SetBounds((auditScan.Width - width) / 2, auditScan.ContentBottom + Theme.S(20), width, height);
+            int gap = Theme.S(12);
+            int left = Math.Max(Theme.S(8), (auditScan.Width - width * 2 - gap) / 2);
+            int top = auditScan.ContentBottom + Theme.S(20);
+            btnAuditStart.SetBounds(left, top, width, height);
             btnAuditStart.Visible = true;
             btnAuditStart.BringToFront();
+            btnAuditLog.SetBounds(left + width + gap, top, width, height);
+            btnAuditLog.Visible = true;
+            btnAuditLog.BringToFront();
             LayoutAuditViewport();
+        }
+        // 打开“查看日志”弹窗：扫描日志目录并显示检查结果
+        private void ShowLogCheckDialog()
+        {
+            using (LogCheckDialog dialog = new LogCheckDialog())
+            {
+                dialog.ShowDialog(this);
+            }
         }
 #if PAVISE_SELFTEST || PAVISE_PERFLAB
         internal Func<int, Func<bool>, Action<float, string>, AuditReport> AuditCollectForTest;
@@ -120,6 +134,7 @@ namespace PaviseApp
             btnAuditCancel.Visible = true;
             btnAuditCancel.Enabled = !auditCancelRequested;
             btnAuditStart.Visible = false;
+            btnAuditLog.Visible = false;
             auditScroll.Visible = false;
             auditScan.Visible = true;
             auditScan.BeginScan(auditCancelRequested ? Lang.T("irqcheck.dialog.stopping") : Lang.F("audit.phase.sampling", 120));

@@ -120,6 +120,7 @@ namespace PaviseApp
             auditScan.Stop();
             auditScan.Visible = false;
             btnAuditStart.Visible = false;
+            btnAuditLog.Visible = false;
             auditScroll.Visible = true;
             SetToolbarVisible(true);
             auditScroll.SuspendLayout();

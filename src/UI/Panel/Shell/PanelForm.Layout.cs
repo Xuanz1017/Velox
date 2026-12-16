@@ -192,9 +192,13 @@ namespace PaviseApp
                 btnAuditCancel.Bounds = btnAuditFixAll.Bounds;
                 lblAuditStatus.SetBounds(btnAuditRun.Right + scaledDimension, top + Theme.S(8), Math.Max(1, btnAuditFixAll.Left - btnAuditRun.Right - scaledDimension * 2), Theme.S(20));
                 auditScan.SetBounds(left, top2, width, height2);
-                int width3 = Math.Min(Theme.S(184), Math.Max(1, width - scaledDimension * 2));
+                int gap3 = Theme.S(12);
+                int width3 = Math.Min(Theme.S(184), Math.Max(1, (width - gap3 * 2) / 2));
                 int height3 = Theme.S(38);
-                btnAuditStart.SetBounds((width - width3) / 2, Math.Min(auditScan.ContentBottom + Theme.S(20), height2 - height3 - scaledDimension), width3, height3);
+                int left3 = Math.Max(Theme.S(8), (width - width3 * 2 - gap3) / 2);
+                int top3 = Math.Min(auditScan.ContentBottom + Theme.S(20), height2 - height3 - scaledDimension);
+                btnAuditStart.SetBounds(left3, top3, width3, height3);
+                if (btnAuditLog != null) btnAuditLog.SetBounds(left3 + width3 + gap3, top3, width3, height3);
                 auditScroll.SetBounds(left, top2, width, Math.Max(1, height - top2 - scaledDimension));
                 LayoutAuditRows();
                 if (placeholderOverflows)

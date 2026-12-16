@@ -57,6 +57,14 @@ namespace PaviseApp
                 StartAudit();
             };
             auditScan.Controls.Add(btnAuditStart);
+            // 体检页“查看日志”：与开始体检并排，点击打开日志检查弹窗
+            btnAuditLog = new PillButton(Lang.Text("查看日志", "View log"), BtnKind.Normal);
+            btnAuditLog.Bg = Theme.Card;
+            btnAuditLog.Click += delegate
+            {
+                ShowLogCheckDialog();
+            };
+            auditScan.Controls.Add(btnAuditLog);
             RestoreAuditPagePresentation();
             pageAudit.SizeChanged += delegate
             {

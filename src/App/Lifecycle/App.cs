@@ -58,7 +58,7 @@ namespace PaviseApp
             }
         }
 
-        public const string WebsiteUrl = "https://github.com/Xuanz1017/Velox";
+        public const string WebsiteUrl = "https://velox1.cn/";
 
         public const string WebsiteFallbackUrl = "";
 
