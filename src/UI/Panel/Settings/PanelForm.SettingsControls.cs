@@ -246,6 +246,8 @@ namespace PaviseApp
                 RefreshSlowStateAsync();
             }
         }
+        private const int AppearanceTab = 1, AiTab = 2, AboutTab = 3;
+
         private void InitializeSettingsWorkspace()
         {
             pageSettings.AutoScroll = false;
@@ -269,12 +271,11 @@ namespace PaviseApp
                 Visible = false,
                 TabStop = false
             };
-            string[] labels = new string[5]
+            string[] labels = new string[4]
             {
                 Lang.T("sec.app"),
                 Lang.T("sec.appearance"),
                 "AI",
-                PerformancePolicy.Text("鸣谢", "Credits"),
                 Lang.T("nav.about")
             };
             settingsTabs.SetTabs(labels, null);
