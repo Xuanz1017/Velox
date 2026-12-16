@@ -245,6 +245,14 @@ namespace PaviseApp
                     return false;
                 case 0:
                 {
+#if PAVISE_SELFTEST
+                    if (BoostNativeRestoreForTest != null && (action == "GamePriority" || action == "GameGpuPriority"))
+                    {
+                        bool testRestored = BoostNativeRestoreForTest(action, handle);
+                        if (testRestored) SetBoostActionRecovery(pid, action, false);
+                        return testRestored;
+                    }
+#endif
                     if (action == "GamePriority")
                     {
                         bool restored = CrashGuard.RestoreBoostPriority(handle, pid, creation);
@@ -284,7 +292,7 @@ namespace PaviseApp
                 foreach (KeyValuePair<int, Snap> item in gameBoost)
                 {
                     string value;
-                    if (!item.Value.ResourcesYielded && boostActionTargets.TryGetValue(item.Key, out value)
+                    if (boostActionTargets.TryGetValue(item.Key, out value)
                         && string.Equals(value, target, StringComparison.OrdinalIgnoreCase))
                     {
                         list.Add(item);
@@ -571,6 +579,11 @@ namespace PaviseApp
 #endif
             return PowerPlan.Restore();
         }
+        // 没接管电源计划时 实验室会话每秒写回自己的处理器设置 这里若把它当残留恢复 两边会每轮来回切换电源方案
+        internal static bool PowerResidueNeedsRestore(bool planResidue, bool laboratoryResidue, bool laboratorySessionLive)
+        {
+            return planResidue || (laboratoryResidue && !laboratorySessionLive);
+        }
         private bool RestoreFailedPowerPlan(long now)
         {
             bool isInEnvRestorePending;
@@ -583,7 +596,9 @@ namespace PaviseApp
                     return false;
                 }
             }
-            if (isInEnvRestorePending || (!planActive && PowerPlan.HasResidue))
+            // 上次中断留下的执行意图只有恢复确认后才结清 没有残留也要确认一次 否则电源计划会被永久封锁
+            if (isInEnvRestorePending || (!planActive && (PowerResidueNeedsRestore(PowerPlan.HasPlanResidue, PowerPlan.LaboratoryResidue, Laboratory.SessionUnrestored)
+                || ActionFailureStore.HasRecoveredIntent("PowerPlanOn", "system"))))
             {
                 lock (powerApplyGate)
                 {
@@ -664,6 +679,7 @@ namespace PaviseApp
             RunSessionRecoveryRoute("selfyield", delegate { SelfYield.Release(); return !SelfYield.HasResidue; });
             bool labClean = RunSessionRecoveryRoute("laboratory", () => Laboratory.Restore());
             bool operationsSucceeded = labClean && !SelfYield.HasResidue;
+            if (!RunSessionRecoveryRoute("game-display", GameDisplayLease.Current.ReleaseForRecovery)) operationsSucceeded = false;
             if (!RunSessionRecoveryRoute("critical", () => StopCriticalThreads(0, "RestoreEnv")))
             {
                 operationsSucceeded = false;
@@ -785,9 +801,9 @@ namespace PaviseApp
         }
         private bool EnvRestoreCompleted(bool operationsSucceeded)
         {
-            if (LaptopPerformance.WorkerBusy) return false;
+            if (LaptopPerformance.WorkerBusy || GameDisplayLease.Current.HasResidue) return false;
             if (LaboratoryPower.HasResidue || LaboratoryGpu.HasResidue || Laboratory.SessionUnrestored) return false;
-            if (!operationsSucceeded || PowerPlan.HasResidue || PowerPlan.HasParkResidue() || PowerOverlay.HasResidue || OptionalServicePause.HasResidue)
+            if (!operationsSucceeded || PowerPlan.HasResidue || PowerPlan.HasParkResidue() || PowerOverlay.HasResidue || OptionalServicePause.HasResidue || MaintenancePause.HasResidue)
             {
                 return false;
             }
@@ -822,7 +838,7 @@ namespace PaviseApp
                 core.BeginBackgroundJournalRound();
                 try
                 {
-                    core.SetFocusedResourceJobs(false, null);
+                    core.ReleaseResourceJobs();
                     return ReleaseBackgroundProcesses(reasonPrefix);
                 }
                 finally { core.EndBackgroundJournalRound(false); }
@@ -877,6 +893,16 @@ namespace PaviseApp
             {
                 gameNvRecoveryStopped = stopping;
             }
+        }
+        internal bool RestoreNvidiaProfilesOnSystemExit()
+        {
+            if (!Monitor.TryEnter(driverStageGate)) return false;
+            try
+            {
+                // 新版驱动归还尚有待办时 由现有会话恢复按顺序处理
+                return !NvDrsTweaks.HasGameResidue || (!GameNvDeliveryPending && NvDrsTweaks.RestoreAllGames());
+            }
+            finally { Monitor.Exit(driverStageGate); }
         }
         private bool RestoreGameNvDelivery()
         {

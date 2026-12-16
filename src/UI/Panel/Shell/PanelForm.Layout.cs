@@ -110,7 +110,7 @@ namespace PaviseApp
             card.Controls["aboutIdentityNode"].SetBounds(width - pad - Theme.S(68), Theme.S(10), Theme.S(68), Theme.S(20));
             int top = Theme.S(42);
             bool stacked = width < Theme.S(340);
-            int labelWidth = Theme.S(Lang.Cur == 0 ? 100 : 112);
+            int labelWidth = Theme.S(Lang.IsChineseUi(Lang.Cur) ? 100 : 112);
             for (int index = 0; index < 4; index++)
             {
                 int labelBottom = LayoutAboutText(card, "aboutIdentityLabel" + index, pad, top,
@@ -388,7 +388,6 @@ namespace PaviseApp
                 coreMatrixViewport.AutoScrollMinSize = new Size(0, coreEditMatrix.Height);
                 coreMatrixViewport.AutoScroll = true;
                 coreMatrixViewport.AutoScrollPosition = new Point(0, Math.Max(0, -autoScrollPosition.Y));
-                coreEditorHelp.Visible = false;
                 int lowerBound = Math.Max(1, coreRightRail.ClientSize.Width - SystemInformation.VerticalScrollBarWidth);
                 int width6 = Math.Max(1, lowerBound - left2 * 2);
                 coreIsolationGlyph.SetBounds(left2, Theme.S(27), Theme.S(28), Theme.S(28));
@@ -397,12 +396,21 @@ namespace PaviseApp
                 int scaledDimension2 = ((!compactEditor) ? Theme.S(44) : 0);
                 coreIsolationGlyph.Visible = !compactEditor;
                 coreEditorIsolation.SetBounds(left2 + scaledDimension2, Theme.S(24), Math.Max(1, width6 - scaledDimension2 - Theme.S(compactEditor ? 32 : 88)), Theme.S(30));
-                coreEditorIsolation.Height = Math.Max(Theme.S(30), WrappedHeight(coreEditorIsolation));
+                // 宽布局时标题按文字高度排 说明紧贴标题
+                coreEditorIsolation.Height = compactEditor ? Math.Max(Theme.S(30), WrappedHeight(coreEditorIsolation)) : WrappedHeight(coreEditorIsolation);
+                if (!compactEditor) coreEditorIsolation.Top = Theme.S(28);
                 coreIsolationInfo.SetBounds(lowerBound - left2 - Theme.S(compactEditor ? 28 : 88), Theme.S(24), Theme.S(28), Theme.S(32));
                 coreIsolationToggle.SetBounds(lowerBound - left2 - Theme.S(46), compactEditor ? (coreEditorIsolation.Bottom + Theme.S(8)) : Theme.S(25), Theme.S(46), Theme.S(30));
-                coreIsolationHint.SetBounds(left2 + scaledDimension2, Math.Max(Theme.S(64), Math.Max(coreEditorIsolation.Bottom, coreIsolationToggle.Bottom) + Theme.S(8)), Math.Max(1, width6 - scaledDimension2), Theme.S(24));
+                coreIsolationHint.SetBounds(left2 + scaledDimension2, compactEditor ? Math.Max(coreEditorIsolation.Bottom, coreIsolationToggle.Bottom) + Theme.S(8) : coreEditorIsolation.Bottom + Theme.S(2), Math.Max(1, width6 - scaledDimension2), Theme.S(24));
                 coreIsolationHint.Height = WrappedHeight(coreIsolationHint);
-                int top = coreIsolationHint.Bottom + Theme.S(20);
+                int top = coreIsolationHint.Bottom;
+                if (coreSharedRangeHint.Text.Length > 0)
+                {
+                    coreSharedRangeHint.SetBounds(left2 + scaledDimension2, Math.Max(top, coreIsolationGlyph.Visible ? coreIsolationGlyph.Bottom : 0) + Theme.S(10), Math.Max(1, width6 - scaledDimension2), Theme.S(24));
+                    coreSharedRangeHint.Height = WrappedHeight(coreSharedRangeHint);
+                    top = coreSharedRangeHint.Bottom;
+                }
+                top += Theme.S(20);
                 ((CoreWorkspaceSurface)coreRightRail).Divider1 = top - Theme.S(10);
                 ((CoreWorkspaceSurface)coreRightRail).Divider2 = 0;
                 corePlanPreview.SetBounds(left2, top, width6, corePlanPreview.Height);
@@ -757,6 +765,7 @@ namespace PaviseApp
                 {
                     LayoutSettingsGeneral(settingsTabPanels[0]);
                     LayoutSettingsAppearance(settingsTabPanels[AppearanceTab]);
+                    LayoutAiSettings(settingsTabPanels[AiTab]);
                     LayoutAboutViewport();
                     if (!aboutSelected) height = Math.Min(lowerBound, top2 + dBPanel2.AutoScrollMinSize.Height + Theme.S(8));
                     settingsWorkspaceSurface.Height = height;
@@ -774,17 +783,16 @@ namespace PaviseApp
         }
         private void LayoutSettingsGeneral(DBPanel panel)
         {
-            // 常规与维护合在一页 两列时按行配对 其后 AI 调优整行 卸载放最底
+            // 常规与维护合在一页 两列时按行配对 卸载放最底
             SettingsWorkspaceTile[] grid = {
                 SettingsTile(panel, "SettingsStartup"), SettingsTile(panel, "SettingsExitGrace"),
                 SettingsTile(panel, "SettingsAutoHide"), SettingsTile(panel, "SettingsLanguage"),
                 SettingsTile(panel, "SettingsUpdateOff"), SettingsTile(panel, "SettingsLogs"),
                 SettingsTile(panel, "SettingsShader"), SettingsTile(panel, "SettingsReset")
             };
-            SettingsWorkspaceTile aiTuning = SettingsTile(panel, "SettingsAiTuning");
             SettingsWorkspaceTile uninstall = SettingsTile(panel, "SettingsUninstall");
             foreach (SettingsWorkspaceTile tile in grid) if (tile == null) return;
-            if (aiTuning == null || uninstall == null)
+            if (uninstall == null)
             {
                 return;
             }
@@ -813,8 +821,7 @@ namespace PaviseApp
                 }
             }
             int gridBottom = top;
-            aiTuning.SetBounds(0, top, width, aiTuning.MeasureHeight(width));
-            uninstall.SetBounds(0, aiTuning.Bottom, width, uninstall.MeasureHeight(width));
+            uninstall.SetBounds(0, top, width, uninstall.MeasureHeight(width));
             top = uninstall.Bottom;
             for (int i = 0; i < grid.Length; i++)
             {
@@ -822,10 +829,7 @@ namespace PaviseApp
                 grid[i].BottomSeparator = true;
                 grid[i].ArrangeContent();
             }
-            aiTuning.TabIndex = grid.Length;
-            aiTuning.BottomSeparator = true;
-            aiTuning.ArrangeContent();
-            uninstall.TabIndex = grid.Length + 1;
+            uninstall.TabIndex = grid.Length;
             uninstall.BottomSeparator = false;
             uninstall.ArrangeContent();
             SettingsWorkspaceCategoryPanel category = panel as SettingsWorkspaceCategoryPanel;
@@ -848,7 +852,7 @@ namespace PaviseApp
         }
         private void LayoutWhitelistViewport()
         {
-            if (whiteArranging || pageWhitelist == null || processRulesTabs == null || focusSection == null
+            if (whiteArranging || pageWhitelist == null || processRulesTabs == null
                 || whiteContent == null || whiteContent.IsDisposed)
             {
                 return;
@@ -871,14 +875,15 @@ namespace PaviseApp
 
                     int contentTop = tabsTop + Math.Max(tabHeight, actionHeight) + 12;
                     int minContentHeight;
-                    if (processRulesTabIndex == 0)
                     {
                         int pickWidth = Math.Max(126, Dpi.U(TextRenderer.MeasureText(whitePick.Text, DsType.Font(DsText.Body, true)).Width) + 20);
-                        int actionsLeft = contentWidth - pickWidth - actionGap - menuWidth;
+                        // 下拉按钮带文字 宽度按文字算
+                        int addMenuWidth = Math.Max(menuWidth, Dpi.U(TextRenderer.MeasureText(whiteAddMenuButton.Text, DsType.Font(DsText.Body, true)).Width) + 20);
+                        int actionsLeft = contentWidth - pickWidth - actionGap - addMenuWidth;
                         bool inlineActions = actionsLeft >= tabWidth + 16;
                         int actionsTop = inlineActions ? tabsTop + Math.Max(0, tabHeight - actionHeight) / 2 : contentTop;
                         WhiteBounds(whitePick, margin + actionsLeft, actionsTop, pickWidth, actionHeight);
-                        WhiteBounds(whiteAddMenuButton, margin + contentWidth - menuWidth, actionsTop, menuWidth, actionHeight);
+                        WhiteBounds(whiteAddMenuButton, margin + contentWidth - addMenuWidth, actionsTop, addMenuWidth, actionHeight);
                         if (!inlineActions) contentTop += actionHeight + 8;
 
                         bool compact = contentWidth < 560;
@@ -886,12 +891,6 @@ namespace PaviseApp
                         int whiteHeight = Math.Max(minContentHeight, Dpi.U(pageWhitelist.ClientSize.Height) - contentTop - margin);
                         WhiteBounds(whiteContent, margin, contentTop, contentWidth, whiteHeight);
                         LayoutWhitelistContent(contentWidth, whiteHeight, compact);
-                    }
-                    else
-                    {
-                        minContentHeight = focusEntries.Length == 0 ? 166 : 238;
-                        int focusHeight = Math.Max(minContentHeight, Dpi.U(pageWhitelist.ClientSize.Height) - contentTop - margin);
-                        LayoutFocusSuppressionSection(margin, contentTop, contentWidth, focusHeight);
                     }
 
                     int scrollHeight = Theme.S(contentTop + minContentHeight + margin);

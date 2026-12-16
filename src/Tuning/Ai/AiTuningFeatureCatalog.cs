@@ -19,7 +19,37 @@ namespace PaviseApp
 
         private static string T(string chinese) { return Lang.TranslateChinese(chinese); }
 
-        private static string CatalogText(string key) { return Lang.T(key, IsPortuguese ? Lang.Portuguese : Lang.Chinese); }
+        private static int CatalogLocale
+        {
+            get
+            {
+                int language = Lang.Effective;
+                return language == Lang.Portuguese || language == Lang.TraditionalChinese ? language : Lang.Chinese;
+            }
+        }
+
+        private static string CatalogText(string key) { return Lang.T(key, CatalogLocale); }
+
+        // 英文界面仍用简体目录 运行状态与目录语言一致
+        private static string CatalogLanguage(Func<string> text)
+        {
+            using (Lang.Override(CatalogLocale)) return text();
+        }
+
+        // 目录里全部功能的键 与 Describe 的条目一一对应 MCP 覆盖检查按它核对
+        internal static List<string> Keys()
+        {
+            var keys = new List<string>();
+            foreach (PolicyItem item in PolicyCatalog.All)
+                if (!PerformancePolicy.IsRetired(item.Key)) keys.Add(item.Key);
+            foreach (PerformanceAction action in PerformanceActionCatalog.All)
+                if (action.Key != PerformanceActionCatalog.CpuMitigations && action.Key != PerformanceActionCatalog.AudioIdle
+                    && action.Key != PerformanceActionCatalog.MultimediaProfile) keys.Add(action.Key);
+            foreach (SystemEnhancementPart part in PerformanceTuning.SystemEnhancementParts) keys.Add(Lang.SystemEnhancementKey(part.ToString()));
+            foreach (Feature feature in ExtraFeatures()) keys.Add(feature.Key);
+            foreach (Feature feature in CheckupFeatures()) keys.Add(feature.Key);
+            return keys;
+        }
 
         internal static string Describe(GameMode mode)
         {
@@ -46,7 +76,7 @@ namespace PaviseApp
                 AppendProfiles(stringBuilder, mode);
             }
             stringBuilder.AppendLine(T("功能条目：") + count.ToString(CultureInfo.InvariantCulture));
-            stringBuilder.AppendLine(T("已下线不可开启：通用/手动LOL脱壳、文件过滤/计时修复/音效减负、Defender、全局ETW、网络旁路/统一限速、后台全冻结/工作集修剪、旧极限档、AMD Anti-Lag、桌面合成调度、游戏高性能显卡预选、游戏内存优先级、独立反作弊引擎/强度/弱核绑定、独立游戏线程提优开关、计时器恒定节拍、前台时间片档位、NTFS最后访问时间/游戏盘短文件名/NTFS缓存池、实验室音频低缓冲、CPU空闲策略的禁止空闲档（实测或公开测试无可测收益）；缓存预热、限制Windows应用后台任务、Windows可变刷新率、窗口化游戏优化已整项删除，旧记录直接丢弃；其余3.x已下线功能的旧记录按归属恢复，1.x/2.x遗留及旧微软后台Job写入不再恢复；反作弊回执按原记录恢复。"));
+            stringBuilder.AppendLine(T("已下线不可开启：通用/手动LOL脱壳、文件过滤/计时修复/音效减负、全局ETW、网络旁路/统一限速、后台全冻结/工作集修剪、旧极限档、AMD Anti-Lag、桌面合成调度、游戏高性能显卡预选、游戏内存优先级、独立反作弊引擎/强度/弱核绑定、独立游戏线程提优开关、计时器恒定节拍、NTFS缓存池、实验室音频低缓冲、CPU空闲策略的禁止空闲档（实测或公开测试无可测收益）；缓存预热、限制Windows应用后台任务、Windows可变刷新率已整项删除，旧记录直接丢弃；ACE反作弊压制已删除，ACE与其他反作弊一样仅保护；其余3.x已下线功能的旧记录按归属恢复，1.x/2.x遗留及旧微软后台Job写入不再恢复；反作弊回执按原记录恢复。"));
             return stringBuilder.ToString();
         }
 
@@ -63,10 +93,9 @@ namespace PaviseApp
             {
                 case "GmSuppress": return T("在顶部策略设置→游戏场景下方选择「后台治理」");
                 case "GmAwake": return T("内置自动行为，无独立开关");
-                case BackgroundFocusItem.SettingKey: return CatalogText("background.focus.ai.operation");
                 case PolicyCatalog.KeyGameScheduling: return T("游戏卡片深度调优逐游戏开关，「调整」窗口选模式");
+                case BoostScope.Key: return T("游戏卡片深度调优逐游戏选择");
                 case "GmBoost": case ThreadBoostSelection.Key: return T("游戏卡片深度调优逐游戏开关，默认开");
-                case PolicyCatalog.KeyGameCpuPriorityClass: return T("深度调优中，在「性能优先级」旁选择档位");
                 case PolicyCatalog.KeyStandbyCleaner: return T("环境页全局开关，「设置参数」调整阈值与轮询间隔");
                 case "GmPauseDl": case "GmPauseMaintenanceV1": return T("随「后台治理」，无独立开关");
                 case "ModeSmart": case "ModeCompetitive": return T("模式行为说明，选运行模式");
@@ -76,7 +105,7 @@ namespace PaviseApp
                 case "GameExitGrace": return T("选择项");
                 case "GameFamilyBackground": return T("英雄联盟条目开关");
                 case "GameDisableFullscreenOptimizationsV1": case PolicyCatalog.KeyGameControlFlowGuard:
-                case "GmAutoCoresV2": case "GameNvRebarV1": case PolicyCatalog.KeyGameLowLatency: case AntiCheatSuppressionPolicy.Key: return T("逐游戏开关");
+                case "GmAutoCoresV2": case "GameNvRebarV1": case PolicyCatalog.KeyGameLowLatency: return T("逐游戏开关");
                 case "GameCriticalThreadHardRuleV1": return T("逐游戏亲和性窗口，保存下局生效");
                 case PolicyCatalog.KeyGameFrameGeneration: case PolicyCatalog.KeyGameFrameMultiplier: return T("游戏卡片深度调优「核显补帧」可开关补帧和选择倍率");
                 case "GameForceTrigger": return T("游戏卡片菜单「强制接管」");
@@ -87,9 +116,12 @@ namespace PaviseApp
                 case "LolColumnCleanupEnabled": return T("开关+立即净化");
                 case "LolColumnHeadlessEnabled": return T("开关+恢复界面");
                 case "GpuSpoof": return Lang.T("env.gpu.spoof.ai.operation");
+                case "TuningCheckpoint": return Lang.T("checkpoint.operation");
+                case "ConfigurationPresets": return T("环境页选择预设，确认逐项变动和重启提示后应用，可撤销本次改动");
                 case "LolAddonCleanup": case "ManualMemoryCleanup": case "Checkup":
                 case "ShaderCleanup": case "SettingsReset":
                 case "LogManagement": return T("刷新或清空日志、复制所选记录、导出完整诊断日志");
+                case "McpServer": return T("开关+选择所用AI+复制给AI+重置连接密钥");
                 case "SettingsLogsUninstall": case "SettingsAiTuning":
                 case "SoftwareUpdate": return T("手动");
                 case "OverviewTelemetry": case "AuditSlowDrivers": case "AuditPlatform": case "AuditCpu":
@@ -99,7 +131,6 @@ namespace PaviseApp
                 case "AuditGpuIrqRestore": return T("手动恢复");
                 case "AuditMsi": case "AuditMemoryCompression": case "AuditNetworkThrottle":
                 case "AuditLinkMetric": case "AuditFth": return T("手动修复/恢复");
-                case "AuditQuantum": return T("有恢复记录时手动恢复");
                 case "AuditFixAll": return T("手动执行当前可修复项");
                 case "SettingsAppearance": return T("外观选项");
                 default: return T("开关");
@@ -117,17 +148,16 @@ namespace PaviseApp
                 case "PerformancePreset": return F(key, T("运行模式"), T("选择智能/竞技，改变后台治理；托管参数相同"), T("按切屏需求和后台争用选择，不会自动打开所有功能"));
                 case "GmSuppress": return F(key, T("后台治理"), CatalogText("background.governance.ai.purpose"), CatalogText("background.governance.ai.scene"));
                 case PolicyCatalog.KeyGameScheduling: return F(key, T("渲染线程亲和性"), T("逐游戏开关，默认关。自动双核和手动通过预留的系统采样会话完整识别渲染线程，名额被占用时等待预留恢复后重新采集。自动双核将渲染线程固定在两颗物理核上，按性能核、系统首选核（X3D 优先大三级缓存组）的顺序选核，同等条件避开 CPU 0，再按编号选核；可用物理核不足三颗时不固定。自动双核不开整核避让时，先测一段渲染线程占游戏 CPU 的比例，达到 35% 才固定；负载分散在很多线程上的游戏只识别、不固定，之后每隔一段复测。手动固定在所选的一到四个逻辑 CPU 上，拓扑变化后需重选。两种模式都可开启整核避让。优先级由深度调优的独立开关管理。"), T("CPU瓶颈、1% low偏低时对照；整核避让可能拖慢极度依赖多线程的游戏；保存下局生效，关闭立即撤回，关闭/退局/程序退出恢复本方修改并保留外部后续改动；效果因游戏而异"));
-                case "GameFamilyBackground": return F(key, CatalogText("lib.family.suppress"), T("仅在英雄联盟对局中生效。符合条件的关联后台和本局启动链纳入普通后台治理，不收核，退局恢复。游戏渲染进程及其子进程、白名单和 Steam 平台保护仍生效。"), T("游戏库入口须为 League of Legends.exe，且已观测渲染。开启前需确认，可能影响加载、聊天或大厅。"));
+                case "GameFamilyBackground": return F(key, CatalogText("lib.family.suppress"), T("仅在英雄联盟对局中生效。符合条件的关联后台和本局启动链纳入普通后台治理，不收核，退局恢复。游戏渲染进程及其子进程、白名单和 Steam 平台保护仍生效。"), T("推荐英雄联盟玩家开启，对局中把WeGame、客户端附属等关联后台压下去，退局自动恢复。游戏库入口须为 League of Legends.exe，且已观测渲染；开启前需确认，极少数情况下影响加载、聊天或大厅，遇到再关。"));
                 case "GameDisableFullscreenOptimizationsV1": return F(key, T("逐游戏禁用全屏优化"), T("设置所选游戏的Windows全屏优化兼容标志"), T("排查显示或切屏问题；可能回退，下次启动游戏生效"));
                 case PolicyCatalog.KeyGameControlFlowGuard: return F(key, T("逐游戏关闭CFG"), T("按完整路径为所选游戏关闭Windows控制流防护（CFG）"), T("CPU瓶颈时可能略降开销；降低该游戏的漏洞防护，部分反作弊可能拒绝启动；下次启动游戏生效"));
                 case "GmAutoCoresV2": return F(key, T("逐游戏核心范围"), T("在选核页手动保存逻辑CPU范围，下次启动游戏生效；全选且不隔离视为不限制；隔离时后台避让并自动硬亲和性，范围外至少留两颗完整物理核；优先用Job锁定进程范围防止自行改绑，Job不可用且清理完成时回退进程硬亲和性，原因写入诊断日志；各系列CPU按Windows拓扑/CPU Sets及受支持的逐核CPUID确认性能核/能效核，不按型号、编号或SMT猜测，证据不足显示未确认"), T("减少跨缓存域/SMT争用；范围太窄会限并行；游戏已有自定义线程掩码或显式线程CPU Set ID、线程集合不稳定或读取不明时跳过整进程绑核且禁止亲和性回退；写入前锁占用或线程变动每进程最多试3次；权限拒绝或身份不符停止；退局先清Job限制再恢复原范围，Velox异常退出后下次启动按回执恢复；不能保证还原游戏运行期自行改的线程分配"));
                 case "GameNvRebarV1": return F(key, T("逐游戏NVIDIA ReBAR强开"), T("设置游戏驱动ReBAR偏好"), T("支持ReBAR的NVIDIA平台；可能掉帧，逐游戏测试，重启游戏；关闭或退局恢复"));
                 case PolicyCatalog.KeyGameLowLatency: return F(key, T("逐游戏NVIDIA低延迟"), T("把所选游戏的NVIDIA预渲染帧限制为1"), T("仅DX9/DX11；DX12/Vulkan自管，Reflex优先；帧率可能略降，需重启游戏；关闭或退局恢复"));
-                case AntiCheatSuppressionPolicy.Key: return F(key, T("逐游戏 ACE 反作弊压制"), T("默认关闭，按游戏开启。只在本游戏对局中压制装在正式位置的 ACE 进程。使用最低 CPU 和 I/O 优先级、内存优先级 1、EcoQoS，并忽略计时器精度请求。使用每进程 Job 锁定 Idle 优先级和选中的辅助核池，无法入 Job 时退回逐进程设置。EasyAntiCheat、BattlEye、Vanguard 和游戏目录自带的组件仅保护。tp、EA、GameGuard、FACEIT、NEAC 仅记录"), T("ACE 服务占用明显时可开。厂商可能将干预反作弊进程视为违规。退局、游戏退出或关闭开关即恢复"));
-                case "GmBoost": return F(key, T("性能优先级"), T("逐游戏开关，默认开，没有全局开关。游戏进程 CPU 优先级默认高，可选实时。另请求磁盘I/O高、GPU调度类高，并锁定高性能QoS（不被节流到能效核，Win11计时器请求照常）"), T("游戏与后台争用CPU/磁盘/GPU；需权限与驱动支持并读回；改动下局生效，退局按归属恢复"));
-                case PolicyCatalog.KeyGameCpuPriorityClass: return F(key, CatalogText("lib.priority.cpu.class"), CatalogText("lib.priority.cpu.detail"), T("实时优先级可能延迟鼠标和键盘输入"));
-                case ThreadBoostSelection.Key: return F(key, T("游戏线程提优"), T("逐游戏开关，默认开，没有全局开关。有游戏可用时启动预留一个系统采样会话。游戏在前台时轻量采样，识别画面提交线程并设为 TIME_CRITICAL，识别额度用尽改提最忙线程，不固定核心。"), T("渲染线程排队等CPU时；与亲和性叠加时亲和性只决定在哪些核上跑；退局恢复"));
-                case "PowerPlanOn": return F(key, T("对局电源计划"), T("选择不切换、由软件调度或指定已有计划，退局返回原计划；托管时原生逐项写入与回读，优先卓越性能、回退高性能，均缺失时核验后复制原计划（可为平衡）作独立候选，不改原计划；组策略锁定项跳过并记录；隐藏模板按GUID核验，权限或系统拒绝则停止"), T("减轻省电约束；对局中电源计划守护监视计划存储，外部切走或改托管参数即写回，不设累计上限、不自动改成不切换，对方反复改回时放慢到最多15秒；首次应用失败每项最多3次；指定计划只切换不改参数；读取失败不视为核验成功"));
+                case "GmBoost": return F(key, T("性能优先级"), T("逐游戏开关，默认开，没有全局开关。游戏进程 CPU 优先级固定为高，不提供实时。另请求磁盘I/O高、GPU调度类高，并锁定高性能QoS（不被节流到能效核，Win11计时器请求照常）") + T("提优范围为关键线程时不改进程CPU优先级，只请求磁盘、GPU调度与高性能QoS。"), T("游戏与后台争用CPU/磁盘/GPU；需权限与驱动支持并读回；改动下局生效，退局按归属恢复"));
+                case BoostScope.Key: return F(key, CatalogText("boostscope.title"), T("两档：整个游戏/关键线程，全局默认整个游戏，可逐游戏改，下一局生效。整个游戏：进程提到高，关键线程提到TIME_CRITICAL；关键线程：只提画面提交线程（最高）和主逻辑线程（高于正常），不改游戏进程CPU优先级，CPU吃满时其他程序也能运行"), T("通常保持整个游戏；笔记本、中低端CPU或CPU吃满的游戏可改关键线程"));
+                case ThreadBoostSelection.Key: return F(key, T("游戏线程提优"), T("逐游戏开关，默认开，没有全局开关。有游戏可用时启动预留一个系统采样会话。游戏在前台时轻量采样，识别画面提交线程并设为 TIME_CRITICAL，识别额度用尽改提最忙线程，不固定核心。") + T("档位按提优范围：关键线程时提交线程最高、主逻辑线程高于正常，整个游戏时都为TIME_CRITICAL；渲染亲和性固定的其他线程按同一范围提一档，不叠加。"), T("渲染线程排队等CPU时；与亲和性叠加时亲和性只决定在哪些核上跑；退局恢复"));
+                case "PowerPlanOn": return F(key, T("对局电源计划"), T("选择不切换、由软件调度或指定已有计划，退局返回原计划；推荐托管：实测表现优秀；托管时新建Pavise自己的独立计划，参数按本机CPU匹配预置（台式机如Intel K系列，笔记本沿用旧策略）逐项写入与回读；系统卓越性能或高性能计划只作新建模板，托管计划不等于Windows卓越性能；模板均缺失时核验后复制原计划（可为平衡）作独立候选，不改原计划；组策略锁定项跳过并记录；隐藏模板按GUID核验，权限或系统拒绝则停止"), T("减轻省电约束；对局中电源计划守护监视计划存储，外部切走或改托管参数即写回，不设累计上限、不自动改成不切换，对方反复改回时放慢到最多15秒；首次应用失败每项最多3次；指定计划只切换不改参数；读取失败不视为核验成功"));
                 case PolicyCatalog.KeyStandbyCleaner: return F(key, T("待机内存清理"), T("对局中仅在待机列表达到阈值且可用内存低于阈值时清理；可选默认/保守/激进/自定义"), T("特定内存压力；频繁清理会丢缓存并增加卡顿"));
                 case "AutoGlobalTimer": return F(key, T("全局计时器分辨率"), T("对局按本机实测选档：先找略高于0.5ms的最细一档并读回、实测Sleep(1)；本机没有就实测0.5ms本身，不理想再往上找到1ms为止，避开正好0.5ms时多等一跳；系统精度不足时显示受限；故障后停止本阶段请求，有限次数恢复旧请求及自身豁免状态，耗尽保留恢复记录；全局配置重启后核验"), T("短等待敏感场景；Win10 2004至22H2只对自己请求精度的游戏生效，全局配置需build20348+并重启，运行故障不被环境就绪遮蔽；可能增耗"));
                 case "GmPauseUpdate": return F(key, T("暂停Windows更新"), T("开局暂停可控制的Windows更新服务，智能切出时恢复，竞技切出时保持"), T("更新正在下载/安装占资源，退局恢复"));
@@ -135,14 +165,14 @@ namespace PaviseApp
                 case PolicyCatalog.KeyGameFrameMultiplier: return F(key, CatalogText("lib.framegen.multiplier"), T("2× 在相邻原帧之间最多补 1 帧，3× 最多补 2 帧。倍率按游戏保存，运行中可切换。"), T("实际输出受核显性能和显示器刷新率限制。"));
                 case "NvMaxPerf": return F(key, T("NVIDIA最高性能偏好"), T("设置游戏驱动最大性能电源偏好，不超频"), T("降频/唤醒波动；可能增热，部分需重启游戏"));
                 case "NvShaderCache": return F(key, T("NVIDIA着色器缓存无上限"), T("调整驱动着色器缓存容量"), T("缓存淘汰导致重编译；占用磁盘，通常重启游戏"));
-                default: return F(key, IsPortuguese ? Lang.Ui(item.LangKey) : item.LangKey, T("当前策略项，详细用途未核验"), T("先核对该版本实现再建议"));
+                default: return F(key, CatalogLocale == Lang.Chinese ? item.LangKey : Lang.Ui(item.LangKey, CatalogLocale), T("当前策略项，详细用途未核验"), T("先核对该版本实现再建议"));
             }
         }
 
         private static Feature ActionFeature(PerformanceAction action)
         {
-            return F(action.Key, IsPortuguese ? action.Title : action.Zh,
-                IsPortuguese ? action.Detail : action.DetailZh, T("以本机支持情况为准"));
+            return F(action.Key, IsPortuguese ? action.Title : T(action.Zh),
+                IsPortuguese ? action.Detail : T(action.DetailZh), T("以本机支持情况为准"));
         }
 
         private static void AppendSystemEnhancements(StringBuilder text, ref int count)
@@ -177,21 +207,23 @@ namespace PaviseApp
                 F("GmPauseDl", T("传递优化下载让路"), T("后台治理开启后每局开局确认一次传递优化后台下载，仅确认后台下载活动时暂停（限带宽并停止DoSvc），未知/空闲/前台下载不触发，开局未检测到本局不再暂停，读取失败每局最多3次；智能切出恢复，竞技切出保留，停用或退局恢复"), T("DO争网或磁盘；仅处理此组件，不控制Steam等下载器")),
                 F("GmPauseMaintenanceV1", T("对局阻止自动维护"), T("后台治理开启时对局中阻止新的Windows自动维护开始，智能切出时恢复，竞技切出时保持，退局恢复"), T("维护任务竞争资源；不中止已在运行的维护")),
                 F("OverviewTelemetry", T("概览硬件/占用监控"), T("显示CPU/GPU/内存/显示器型号与CPU/GPU/内存占用；窗口前台且无对局每2秒刷新，对局中或失焦每10秒；GPU读取连续失败3次后本次运行暂停读取；隐藏或离页停止读取"), T("查看资源状态，不测游戏FPS，不采集游戏帧率")),
+                F("TuningCheckpoint", Lang.T("checkpoint.title"), Lang.T("checkpoint.description"), Lang.T("checkpoint.operation")),
                 F("ModeSmart", T("智能模式"), T("游戏前台期间完整范围治理（带窗口的应用也纳入）；切出释放并保护前台"), T("常切屏、兼顾浏览器/语音；切屏不全清优先级/绑核")),
                 F("ModeCompetitive", T("竞技模式"), T("较广治理，切出保留，合格软件前台不豁免；保护游戏、白名单、必要依赖"), T("后台争用；用户会话范围回归2223，不普压Session0服务")),
                 F("ManagedPower2223", T("托管电源"), T("核验台式机按CPU匹配新版预置，CPU/平台无法安全匹配保留原计划；笔记本、检测中或未知机型沿用3.1.1.0旧策略；不靠电池判机型，UPS不当笔记本；智能/竞技共用所选策略参数；无来源选择器，旧手选无效；复制标准模板，按AC/DC及架构规则逐项设置；对局中参数漂移原地写回，结构不符或被切走才重建，不设累计上限"), T("按厂商与设备型号自动识别掌机（含ROG Ally和GPD WIN系列）；掌机不切换，不创建/维护托管计划，指定已有计划也不接管，保留原选择偏好，交给系统和厂商软件管理；不把S0或带电池单独视为掌机；维护避开实验室持有参数，换计划先恢复实验室，退局还原；可能增耗增热")),
                 F("ManagedPowerDynamic", T("托管电源动态参数"), T("交流AC与电池DC分别设置；旧策略采用原竞技基线，台式机新版按CPU匹配，智能/竞技共用；按CPU拓扑与供电特征调整处理器、停泊、EPP与睿频，沿用旧策略设备DC放宽规则；场景/升档/切出不改参数"), T("由软件调度时自动计算，无额外开关；不切换/指定已有计划优先，退局恢复；实验室覆盖按自身原值恢复")),
-                F("AutoLaptopPerformanceV2", T("笔记本厂商性能模式"), T("在顶部策略设置→对局电源下方开启；仅在已核验支持的笔记本显示，检测中及台式机等不支持设备隐藏；联想 SmartFan 核验原档，ASUS 通过运行中的 G-Helper 前五个配置档切 Turbo，由新驱动确认记录核验并在退局恢复完整原配置"), T("默认关；交流供电、游戏会话且电源非不切换；ASUS DSTS 仅用于接口识别，保留已有自定义 Turbo/全速；外部改档让出，增热/噪声，不等于Windows电源计划")),
+                F("AutoLaptopPerformanceV2", T("笔记本厂商性能模式"), T("在顶部策略设置→对局电源下方开启；仅在已核验支持的笔记本显示，检测中及台式机等不支持设备隐藏；联想 SmartFan 核验原档，ASUS 通过运行中的 G-Helper 前五个配置档切 Turbo，蓝天 (Clevo) 开启后才加载原厂 InsydeDCHU 驱动切性能档，退局恢复原档（档位读自厂商设置记录，无法直接从 EC 读回）"), T("默认关；交流供电、游戏会话且电源非不切换；ASUS DSTS 仅用于接口识别，保留已有自定义 Turbo/全速；外部改档让出，增热/噪声，不等于Windows电源计划")),
                 F("GameDvrOff", T("关闭Game DVR与Xbox后台录制"), T("守护开启期间关闭Windows后台游戏录制，即时回放与录制热键不可用"), T("录制占编码/GPU/磁盘；关开关、停守护或退出还原；需要录屏时关闭")),
+                F("WindowedOptimizations", T("窗口化游戏优化"), T("开启/关闭窗口与无边框DX10/11游戏的翻转呈现优化；直接写Windows显卡设置，同一设置里的其他项不动"), T("Win11≥22H2；更改后重启游戏；退出保留，卸载或清除数据按记录还原")),
+                F("ConfigurationPresets", T("一键配置"), T("预览并依次应用推荐或极限预设，逐项报告结果和跳过原因；撤销保留之后手动修改的设置"), T("两个预设都可能降低部分系统防护，部分改动需要重启")),
                 F("LabEppYieldV1", T("实验室·EPP功耗让路"), T("实际自主性能模式支持且GPU忙/CPU有余量时调EPP让共享功耗，验证失败回退"), T("插电笔记本+托管+可读功耗；台式/电池不执行，可能转CPU瓶颈；换计划/空闲策略先恢复后重采样")),
                 F("LabGpuClockMaxV1", T("实验室·GPU频率锁最大值"), T("支持绝对频率调节的 AMD 独显将频率下限提高到当前设定的上限，NVIDIA 请求锁定最高核心频率"), T("需独显驱动支持，实际频率受温度和功耗限制。关闭或退局时 AMD 恢复原下限，NVIDIA 回到自动调频并清除原锁频")),
                 F("LabGpuPowerMaxV1", T("实验室·GPU功耗墙拉满"), T("向支持的 AMD 或 NVIDIA 独显请求驱动允许的最高功耗上限，不改电压"), T("适用于 GPU 受功耗限制的负载，可能增热增耗。关闭或退局时恢复原上限，保留外部后续修改")),
-                F("LabCpuIdleStrategyV1", T("实验室·CPU空闲策略"), T("跟随当前计划基准/提高空闲门槛，在计划生效后覆盖当前计划，无需托管"), T("交流对局唤醒瓶颈；关闭/切策略/换计划恢复该计划原值，退局恢复")),
+                F("LabCpuIdleStrategyV1", T("实验室·CPU空闲策略"), T("跟随当前计划基准/提高空闲门槛，在计划生效后覆盖当前计划，无需托管") + T("；禁止CPU空闲只适合手动超频、全核锁定固定频率的平台，原厂频率的CPU尤其笔记本会降低睿频和帧数"), T("交流对局唤醒瓶颈；关闭/切策略/换计划恢复该计划原值，退局恢复")),
                 F("GpuSpoof", Lang.T("env.gpu.spoof.toggle"),
                     string.Join(" ", Lang.T("env.gpu.spoof.ai.purpose"), Lang.T("env.gpu.spoof.platform.desktop"),
                         Lang.T("env.gpu.spoof.platform.mobile").TrimEnd('.', '。')), Lang.T("env.gpu.spoof.ai.scene")),
-                F("Whitelist", T("白名单与依赖保护"), T("从运行进程/EXE/拖放添加路径/家族保护；可手动添加外设关键词（进程名/文件描述/产品名/公司名包含即按外设保护，至少2字）；运行列表含浏览器、聊天/开发工具及最小化/托盘应用，排除系统与反作弊；内置七类：Windows系统进程、网游加速器、显卡驱动与硬件功耗散热控制、反作弊与游戏保护组件（按组标注按游戏开启后压制（仅 ACE）/仅保护/仅记录，反作弊一律不进普通后台治理）、输入音频与外设驱动链、直播与推流工具、语音通话软件（KOOK/YY/TeamSpeak/Mumble/Discord，进程名须与程序文件名一致）；可查看目录并按具体名称搜索；进程访问受限历史有记录时显示，可查看/清空；直播主程序及专用组件保护已核验子孙，父进程退出后仍保留存活成员，独立组件单独识别，开启「压制家族进程」时继续保护；来源筛选、移除、恢复平台保护、恢复预设（删除全部自定义）"), T("保护语音/外设/录屏/直播；过宽放过负载，无逐项限速")),
-                F(BackgroundFocusItem.SettingKey, CatalogText("background.focus.title"), CatalogText("background.focus.ai.purpose"), CatalogText("background.focus.ai.scene")),
+                F("Whitelist", T("白名单与依赖保护"), T("从运行进程/EXE/拖放添加路径/家族保护；可手动添加外设关键词（进程名/文件描述/产品名/公司名包含即按外设保护，至少2字）；运行列表含浏览器、聊天/开发工具及最小化/托盘应用，排除系统与反作弊；内置七类：Windows系统进程、网游加速器、显卡驱动与硬件功耗散热控制、反作弊与游戏保护组件（一律仅保护，不进普通后台治理）、输入音频与外设驱动链、直播与推流工具、语音通话软件（KOOK/YY/TeamSpeak/Mumble/Discord，进程名须与程序文件名一致）；可查看目录并按具体名称搜索；进程访问受限历史有记录时显示，可查看/清空；直播主程序及专用组件保护已核验子孙，父进程退出后仍保留存活成员，独立组件单独识别，开启「压制家族进程」时继续保护；来源筛选、移除、恢复平台保护、恢复预设（删除全部自定义）"), T("保护语音/外设/录屏/直播；过宽放过负载，无逐项限速")),
                 F("GameLibrary", T("游戏库/自动入库/忽略名单"), T("添加程序/运行目标（含最小化/托盘游戏）、平台扫描/自动收录、搜索、重命名、换/还原封面、移除/撤销忽略；卡片深度调优含核心范围、渲染线程调度、ReBAR、全屏优化、CFG；英雄联盟卡片另有压制家族进程"), T("识别游戏；自动收录默认关闭，移除后防重复收录；入库仅待检测；入场须连续两窗有画面提交且GPU 3D≥3%，或≥10%且家族最高，无GPU数据不入场；强制接管除外，以前已确认渲染且文件未变的登记exe启动即入场，入场后低负载不退；已确认进程不被启动器改写；登记启动器仍切到渲染进程")),
                 F("GameForceTrigger", T("逐游戏强制接管"), T("对有明确EXE的游戏开启（需确认），该EXE进程存在即保持游戏会话"), T("正常识别失败时使用；误用于普通程序会错误触发游戏策略")),
                 F("GameCoreIsolation", T("逐游戏核心隔离/核心选择"), T("后台避让游戏整颗物理核；按全部/P核/E核/CCD(含缓存)/无SMT/补全SMT快捷选核；手动范围优先于游戏自设的线程分配，照常绑定并记录接管线程数；落核停止区分访问被拒、恢复未结清与读回不符，保留原始阶段和错误码，不凭权限失败断言反作弊拦截"), T("有备用核且拓扑/分配可靠；范围过小可能回退，不隔离中断")),
@@ -199,7 +231,7 @@ namespace PaviseApp
                 F("LolColumnEnabled", T("英雄联盟专属卡片"), T("游戏库有LoL时卡片自动启用，提供借壳启动与对局真无头两个开关"), T("需核验LOL/客户端身份；受客户端版本影响")),
                 F("LolColumnCleanupEnabled", T("LoL借壳启动"), T("正常登录后LCU确认大厅可用，精确结束WeGame、Cross及腾讯附加进程；不注入、不改内存、不碰游戏文件；立即净化可手动执行（需LCU就绪）"), T("平台附属持续占用；WeGame社交/助手暂不可用")),
                 F("LolColumnHeadlessEnabled", T("LoL对局真无头"), T("进入对局后用LCU原生接口关闭大厅界面，对局结束由守护链拉起；大厅反复重生达上限本局熔断恢复；恢复界面可手动拉起"), T("大厅占CPU/GPU；需可靠客户端接口")),
-                F("LolAddonCleanup", T("LOL插件检查/删除"), T("游戏卡片后台检查并提示可清理附加层，点击进入专属优化，用户确认后删除"), T("排查AI教练、录制等附加层；须先完全退出LoL与WeGame，删除不可恢复，客户端更新或修复会重新下载")),
+                F("LolAddonCleanup", T("LOL插件检查/删除"), T("游戏卡片后台检查并提示可清理附加层，点击进入专属优化，用户确认后删除"), T("英雄联盟实打实的减负项：清掉AI教练、录制等附加层；须先完全退出LoL与WeGame，删除不可恢复，客户端更新或修复会重新下载")),
                 F("ManualMemoryCleanup", T("手动极限清理"), T("概览内存卡手动执行，需管理员；游戏中仅回收Velox自身内存；非游戏时合并页面、工作集、文件缓存、注册表缓存、修改页、待机列表"), T("手动释放内存；清空缓存可能增加后续重载/卡顿")),
                 F("Checkup", T("体检"), T("约120秒只读采样，可取消/重新体检；按结果提供下列修复入口"), T("系统排障；不测FPS、1% low、帧时间或输入延迟")),
                 F("SettingsStartup", T("开机启动"), T("管理Velox管理员登录启动任务，后台启动进托盘"), T("需要自动守护")),
@@ -207,12 +239,13 @@ namespace PaviseApp
                 F("GameExitGrace", T("退出宽限"), T("游戏证据暂失后等0/2/5/8/15/30秒（默认8）再恢复会话策略，后台压制先解除不受等待影响"), T("避免短暂重启导致反复切换；0秒可能把进程交接误判退局；会延迟退局恢复")),
                 F("ShaderCleanup", T("着色器缓存清理"), T("手动删受支持的着色器缓存"), T("排查旧/坏缓存；重编译可能卡顿，不宜每局清")),
                 F("SettingsReset", T("重置设置"), T("清空设置、游戏库、白名单、忽略记录和日志后重开，保护原值恢复记录；对局中拒绝"), T("错误配置排障；先恢复已拥有的系统修改，会丢相应偏好")),
-                F("SettingsAppearance", T("视觉定制/窗口/托盘"), T("外观页顶部调整界面缩放（跟随Windows或100%–300%）；语言/明暗/背景图/背景浓度/模式配色；") + MotionCount() + T("款动效（") + (IsPortuguese ? CoreMotionCatalog.PortugueseChoices : CoreMotionCatalog.ChineseChoices) + T("）用静态缩略图选择，两模式可同选，选中即应用/恢复默认；概览动效开合/旋转/蓄能脉冲，配色随主题，失焦/隐藏/离页/对局停播；拖动/最小化/托盘开关"), T("界面可读性，不增帧")),
+                F("SettingsAppearance", T("视觉定制/窗口/托盘"), T("外观页顶部调整界面缩放（跟随Windows或100%–300%）；语言/明暗/背景图/背景浓度/模式配色；") + MotionCount() + T("款动效（") + (IsPortuguese ? CoreMotionCatalog.PortugueseChoices : T(CoreMotionCatalog.ChineseChoices)) + T("）用静态缩略图选择，两模式可同选，选中即应用/恢复默认；概览动效开合/旋转/蓄能脉冲，配色随主题，失焦/隐藏/离页/对局停播；拖动/最小化/托盘开关"), T("界面可读性，不增帧")),
                 F("LogWritesEnabled", T("写入日志"), T("启停Velox运行日志写入"), T("减少日志写入或保留排障证据；关闭后记录不完整")),
                 F("LogManagement", T("诊断日志"), T("设置→维护→诊断日志。「异常」显示警告和错误，「普通信息」显示信息和成功记录。两个页签共用同一份诊断日志，清空会同时清除两页记录。可从任一页选择保存位置和文件名，导出完整原始日志。关闭写入后仍可导出已有记录。"), T("不重新采样或执行调度；记录不足不代表成功；清空不还原系统")),
                 F("SettingsLogsUninstall", T("版本/说明/支持/卸载"), T("版本说明/官网/源码/捐赠；卸载先恢复"), T("版本核验；说明仅展示一次")),
                 F("SoftwareUpdate", T("软件内更新/失败手动下载"), T("在设置→关于中检查更新；验签下载EXE，显示下载/校验/安装进度；检查和下载可取消，取消后可重新检查，不将旧版误报为新版；更新期间禁止退出、替换不可取消；安全退出后原位替换，新版启动确认后删除旧版并同步启动入口；失败同一弹窗转手动更新、解除关闭限制，提供夸克官网入口/GitHub"), T("退局/维护结束后联网管理员操作；保留个人数据/恢复资产；替换失败先回滚，不强杀活跃进程；备用下载按页说明更新")),
-                F("SettingsAiTuning", T("AI调优提示词"), T("只读汇总硬件/全部功能/设置，补充目标、预览/复制"), T("供自选AI建议，不联网/应用"))
+                F("SettingsAiTuning", T("AI调优提示词"), T("只读汇总硬件/全部功能/设置，补充目标、预览/复制"), T("供自选AI建议，不联网/应用")),
+                F("McpServer", T("MCP服务"), T("设置→AI开启后只在本机127.0.0.1提供MCP接口，凭连接密钥让Claude/Cursor等AI客户端读取硬件、全部功能与当前设置并直接调整，含游戏库、逐游戏配置、白名单与体检修复；不开放重置设置/着色器缓存清理/LOL插件删除/卸载/安装更新"), T("让外部AI直接调优；默认关，选好所用AI点复制给AI即可连接，连接密钥可重置"))
             };
         }
 
@@ -227,7 +260,7 @@ namespace PaviseApp
                 F("AuditNetworkThrottle", T("体检·网络限流值修复"), T("异常NetworkThrottlingIndex修复到10；1–70和0xFFFFFFFF均有效，后者关闭网络节流，保留不改"), T("不因非默认而修复；旧版修复记录仍可恢复；联网异常应撤回")),
                 F("AuditLinkMetric", T("体检·有线优先修复"), T("有可靠有线网关却默认走Wi-Fi时调整有线metric；撤销回自动metric"), T("路由选择异常且无歧义；不承诺保留任意原手动metric")),
                 F("AuditFth", T("体检·容错堆FTH修复"), T("对命中程序登记FTH排除、移除已挂载兼容补丁引用并保留文件，可恢复"), T("FTH补丁确实介入；可能影响容错，不是全局关闭所有兼容机制")),
-                F("AuditQuantum", T("体检·前台时间片检查"), T("显示当前时间片线索；有Velox留下的时间片记录时可一键恢复"), T("前台时间片档位已下线；其他工具改的值只提示，不代改")),
+
                 F("AuditFixAll", T("体检·一键修复"), T("依次执行当前符合条件的体检修复，保留MSI/FTH等确认流程"), T("确诊后手动执行，非开启全部优化")),
                 F("AuditPlatform", T("体检·平台能力检测"), T("检查显卡清单、NVIDIA接口、CPU Sets分区、EcoQoS、Windows版本、3D V-Cache驱动与Windows游戏模式"), T("能力不等于可由Velox开关")),
                 F("AuditCpu", T("体检·CPU/后台负载检测"), T("检查CPU拓扑、整机占用、近7天降频事件、后台占用前三和灯效常驻软件"), T("定位调度/功耗/后台争用线索")),
@@ -258,22 +291,16 @@ namespace PaviseApp
                     // 渲染线程调度的全局值只是总闸 逐游戏开关和方案见下文
                     if (key == PolicyCatalog.KeyGameScheduling) return value == "1" ? T("总闸开；逐游戏见下文") : T("总闸关（逐游戏开关不生效）");
                     if (key == "GmBoost" || key == ThreadBoostSelection.Key) return T("逐游戏见下文，默认开");
-                    if (key == PolicyCatalog.KeyGameCpuPriorityClass) return CatalogText("lib.priority.cpu.high");
+                    if (key == BoostScope.Key) return T("全局默认=") + CatalogLanguage(() => BoostScope.ChoiceLabel(value)) + T("；逐游戏见下文");
                     if (key == "GameFamilyBackground") return T("仅英雄联盟条目，默认关");
                     if (key == PolicyCatalog.KeyGameFrameGeneration) return T("逐游戏见下文，默认关");
                     if (key == PolicyCatalog.KeyGameFrameMultiplier) return T("逐游戏保存，默认2×");
-                    if (key == "GmAutoCoresV2" || key == "GameNvRebarV1" || key == PolicyCatalog.KeyGameLowLatency || key == "GameDisableFullscreenOptimizationsV1" || key == PolicyCatalog.KeyGameControlFlowGuard || key == AntiCheatSuppressionPolicy.Key) return T("逐游戏见下文，默认关");
+                    if (key == "GmAutoCoresV2" || key == "GameNvRebarV1" || key == PolicyCatalog.KeyGameLowLatency || key == "GameDisableFullscreenOptimizationsV1" || key == PolicyCatalog.KeyGameControlFlowGuard) return T("逐游戏见下文，默认关");
                     if (item.Kind == PolicyValueKind.Bool) return OnOff(value == "1");
                     return value == "on" ? T("开启") : value == "off" ? T("关闭") : T("保存值未知");
                 }
                 switch (key)
                 {
-                    case BackgroundFocusItem.SettingKey:
-                        var focus = BackgroundFocusItem.Parse(Settings.LoadStr(BackgroundFocusItem.SettingKey, ""));
-                        var programs = new List<string>();
-                        foreach (BackgroundFocusItem program in focus.Values) programs.Add(program.Name);
-                        programs.Sort(StringComparer.OrdinalIgnoreCase);
-                        return programs.Count == 0 ? "—" : string.Join(", ", programs);
                     case "GmAwake": return T("自动随前台游戏执行");
                     case "GmPauseDl": return T("随后台治理") + OnOff(PolicyResolver.Global().SuppressBackground) + T("；任务活动未核验");
                     case "GmPauseMaintenanceV1": return T("随后台治理") + OnOff(PolicyResolver.Global().SuppressBackground);
@@ -281,16 +308,18 @@ namespace PaviseApp
                     case "GameModeOn": return BoolConfiguration(key, true);
                     case "LogWritesEnabled": return BoolConfiguration(key, true);
                     case "OverviewTelemetry": return T("运行时只读显示");
+                    case "TuningCheckpoint": return Lang.T("checkpoint.operation");
                     case "SettingsAppearance": return T("智能动效=") + CoreMotionCatalog.Name(CoreMotionPreferences.Get(PerformancePreset.Standard)) + T("；电竞动效=") + CoreMotionCatalog.Name(CoreMotionPreferences.Get(PerformancePreset.Competitive));
                     case "GameForceTrigger": return T("逐游戏设置见下文");
                     case "ManagedPower2223": case "ManagedPowerDynamic": return PowerConfiguration();
                     case "AutoLaptopPerformanceV2": return BoolConfiguration(key, false) + T("；接口=")
                         + (mode == null || !mode.LaptopPerformance.SupportKnown ? T("未核验") : mode.LaptopPerformance.Supported ? T("已确认支持") : T("未确认兼容接口"));
                     case "GameDvrOff": return BoolConfiguration(key, true);
+                    case "WindowedOptimizations": return WindowedConfiguration();
                     case "LolColumnEnabled": case "LolColumnCleanupEnabled": case "LolColumnHeadlessEnabled": return BoolConfiguration(key, false);
                     case "GpuSpoof": return GpuSpoofConfiguration();
                     case "LabEppYieldV1": case "LabGpuClockMaxV1": case "LabGpuPowerMaxV1": return BoolConfiguration(key, false);
-                    case "LabCpuIdleStrategyV1": { string selected = LaboratorySelection.CanonicalIdle(Settings.LoadStr(key, "default")); return selected == "threshold" ? T("提高空闲门槛") : T("跟随原策略"); }
+                    case "LabCpuIdleStrategyV1": { string selected = LaboratorySelection.CanonicalIdle(Settings.LoadStr(key, "default")); return selected == "threshold" ? T("提高空闲门槛") : selected == "disabled" ? T("禁止CPU空闲") : T("跟随原策略"); }
                     case "GameLibrary": return BoolConfiguration("GmAutoAdd", false) + T("（自动入库）；逐游戏摘要见下文。");
                     case "GameExitGrace": return mode == null ? T("未取得会话对象，未读取宽限值。") : T("保存宽限=") + mode.ExitGraceSeconds.ToString(CultureInfo.InvariantCulture) + T("秒。");
                     case "AutoHideOnGame": return BoolConfiguration(key, true);
@@ -329,6 +358,16 @@ namespace PaviseApp
 
         private static string OnOff(bool value) { return value ? T("开") : T("关"); }
 
+        // 按系统里的实际值报告 字段不存在时按系统默认
+        private static string WindowedConfiguration()
+        {
+            WindowedOptimization windowed = WindowedOptimization.Current;
+            bool on;
+            if (!windowed.Supported) return T("本机不适用（需Win11 22H2+）");
+            if (!windowed.TryReadState(out on)) return T("未知（读取失败）");
+            return (on ? T("开启") : T("关闭")) + (windowed.HasResidue ? T("（Pavise改过，卸载或清除数据时还原）") : T("（系统设置）"));
+        }
+
         // 按设备上的实际名称报告 不看开关记录
         private static string GpuSpoofConfiguration()
         {
@@ -359,14 +398,13 @@ namespace PaviseApp
                     text.AppendLine(T("  [GmGameSchedulingV1] 渲染线程亲和性=") + GameSchedulingState(profile) + T("；是否实际已放置未核验。"));
                     PolicySnapshot game = PolicyResolver.For(profile);
                     text.AppendLine(T("  [GmBoost] 性能优先级=") + OnOff(game.BoostGame) + (profile.Overrides.ContainsKey("GmBoost") ? T("（逐游戏保存）") : T("（默认）")));
-                    text.AppendLine("  [" + PolicyCatalog.KeyGameCpuPriorityClass + "] " + CatalogText("lib.priority.cpu.class") + "="
-                        + CatalogText(game.GameCpuPriorityClass == Native.REALTIME_PRIORITY_CLASS ? "lib.priority.cpu.realtime" : "lib.priority.cpu.high"));
                     text.AppendLine(T("  [GmThreadBoostStrategyV1] 游戏线程提优=") + OnOff(game.ThreadBoostOn) + (profile.Overrides.ContainsKey(ThreadBoostSelection.Key) ? T("（逐游戏保存）") : T("（默认）")));
+                    text.AppendLine(T("  [GmBoostScopeV1] 提优范围=") + CatalogLanguage(() => BoostScope.ChoiceLabel(BoostScope.Choice(profile))) + (BoostScope.HasGameChoice(profile.Id) ? T("（逐游戏保存）") : T("（默认）")));
                     text.AppendLine("  [" + FrameGenerationService.PreferenceKey + "] " + CatalogText("lib.framegen") + "=" + OnOff(FrameGenerationService.IsEnabled(profile)));
                     text.AppendLine("  [" + FrameGenerationService.MultiplierKey + "] " + CatalogText("lib.framegen.multiplier") + "=" + FrameGenerationService.MultiplierFor(profile) + "×");
                     if (FamilyBoundary.SupportsLolOptimization(profile.ExecutablePath))
                         text.AppendLine("  [GameFamilyBackground] " + CatalogText("lib.family.suppress") + T("：") + OnOff(profile.SuppressFamilyBackground));
-                    foreach (string key in new[] { "GmAutoCoresV2", "GameNvRebarV1", PolicyCatalog.KeyGameLowLatency, "GameDisableFullscreenOptimizationsV1", PolicyCatalog.KeyGameControlFlowGuard, AntiCheatSuppressionPolicy.Key })
+                    foreach (string key in new[] { "GmAutoCoresV2", "GameNvRebarV1", PolicyCatalog.KeyGameLowLatency, "GameDisableFullscreenOptimizationsV1", PolicyCatalog.KeyGameControlFlowGuard })
                     {
                         string value;
                         bool specified = profile.Overrides.TryGetValue(key, out value);
@@ -379,7 +417,7 @@ namespace PaviseApp
                     text.AppendLine("  [GmManualCorePlanV2] " + (plan == null ? T("未保存有效手动核心计划") : T("逻辑处理器掩码=0x") + plan.GameMask.ToString("X", CultureInfo.InvariantCulture) + T("；后台核心隔离=") + OnOff(plan.Isolation) + T("；硬亲和性=") + OnOff(plan.HardAffinity)) + T("；本机拓扑适用性未核验。"));
                 }
                 StandbyCleanerOptions cleaner = mode.StandbyCleaningOptions;
-                if (cleaner != null) text.AppendLine(T("[GmStandbyCleanerOptionsV1] 保存阈值：待机列表=") + cleaner.ListMegabytes + T("MB，可用内存=") + cleaner.FreeMegabytes + T("MB，轮询=") + cleaner.PollingMilliseconds + T("ms；是否实际已触发清理未核验。"));
+                if (cleaner != null) text.AppendLine(T("[GmStandbyCleanerOptionsV1] 保存阈值：待机列表=") + cleaner.ListMegabytes + T("MB，空闲内存=") + cleaner.FreeMegabytes + T("MB，轮询=") + cleaner.PollingMilliseconds + T("ms；是否实际已触发清理未核验。"));
             }
             catch { text.AppendLine(T("部分游戏配置读取失败，未核验；不能按无配置处理。")); }
         }

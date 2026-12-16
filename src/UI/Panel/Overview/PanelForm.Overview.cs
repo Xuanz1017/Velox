@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
@@ -17,8 +18,6 @@ namespace PaviseApp
             coreScrollPanel.Controls.Add(coreEditor);
             coreEditor.Name = "coreManualEditor";
             coreEditorTitle = CardLabel(coreEditor, "", 18, 12, w - 120, 26, 11f, true, Theme.Fg);
-            coreEditorHelp = CardLabel(coreEditor, "", 18, 46, w - 36, 40, 9f, false, Theme.Dim);
-            coreEditorHelp.AutoEllipsis = false;
             corePlanPreview = new PlanComparison
             {
                 Name = "CorePlanPreview",
@@ -170,6 +169,10 @@ namespace PaviseApp
             coreRightRail.Controls.Add(coreIsolationGlyph);
             coreIsolationInfo = CoreInfo(coreRightRail, "CoreIsolationInfo", Lang.T("schedule.manual.isolation"), () => Lang.T("schedule.manual.isolation"));
             coreIsolationHint = CardLabel(coreRightRail, PerformancePolicy.Text("至少保留两个完整物理核", "Keep at least two whole physical cores"), 0, 0, 200, 30, 8.5f, false, Theme.Dim);
+            coreSharedRangeHint = CardLabel(coreRightRail, "", 0, 0, 200, 30, 8.5f, false, Theme.Dim);
+            coreSharedRangeHint.Name = "coreSharedRangeHint";
+            coreSharedRangeHint.AutoEllipsis = false;
+            coreSharedRangeHint.Visible = false;
             coreStatusPanel = MakeConsolePanel(coreRightRail, 0, 0, 300, 80, false);
             coreStatusPanel.Name = "coreStatusPanel";
             lblCoreState = CardLabel(coreStatusPanel, "", 0, 0, 280, 26, 9.5f, true, Theme.Warning);
@@ -323,6 +326,24 @@ namespace PaviseApp
             }
             return value.Value.ToString("0", CultureInfo.InvariantCulture) + "%";
         }
+
+        private static List<string> OverviewGpuSensorLines(OverviewThermalSnapshot thermal, bool includeModel)
+        {
+            var lines = new List<string>();
+            foreach (OverviewGpuSensors gpu in thermal.Gpus)
+            {
+                string device = gpu.Vendor + " " + (gpu.Index + 1).ToString(CultureInfo.InvariantCulture);
+                if (includeModel && !string.IsNullOrEmpty(gpu.Name)) device += " · " + gpu.Name;
+                // 只有一块显卡时界面上不再写厂商和序号 读屏照旧带全名
+                var fields = new List<string>();
+                if (includeModel || thermal.Gpus.Count > 1) fields.Add(device);
+                if (gpu.TemperatureCelsius.HasValue) fields.Add(gpu.TemperatureCelsius.Value.ToString("0", CultureInfo.InvariantCulture) + " °C");
+                if (gpu.DevicePowerWatts.HasValue) fields.Add(Lang.F("overview.thermal.devicePower", gpu.DevicePowerWatts.Value));
+                if (fields.Count > 0) lines.Add(string.Join(" · ", fields));
+            }
+            return lines;
+        }
+
         private void PresentOverviewResources(OverviewResourceSnapshot resources)
         {
             overviewResources = resources;
@@ -335,13 +356,21 @@ namespace PaviseApp
                     integerValues[i] = overviewUsage[i].MeasureHeight(overviewUsage[i].Width);
                 }
                 double? overviewPercentResult = OverviewPercent(resources.CpuPercent);
-                double? overviewPercentResult2 = OverviewPercent(resources.GpuPercent);
-                overviewUsage[0].SetReading(PerformancePolicy.Text("CPU 占用", "CPU usage"), OverviewPercentText(overviewPercentResult), "", overviewPercentResult);
-                overviewUsage[1].SetReading(PerformancePolicy.Text("GPU 占用", "GPU usage"), OverviewPercentText(overviewPercentResult2), overviewPercentResult2.HasValue ? "" : resources.GpuUsageStatus, overviewPercentResult2);
-                if (!string.IsNullOrEmpty(resources.GpuUsageDescription))
-                {
-                    overviewUsage[1].AccessibleDescription = overviewUsage[1].Value + "\r\n" + resources.GpuUsageDescription;
-                }
+                double? currentGpuPercent = OverviewPercent(resources.GpuPercent);
+                double? gpuPercent = currentGpuPercent ?? OverviewPercent(resources.GpuLastKnownPercent);
+                OverviewThermalSnapshot thermal = resources.Thermal ?? new OverviewThermalSnapshot();
+                string cpuDetail = thermal.CpuPackagePowerWatts.HasValue
+                    ? Lang.F("overview.thermal.packagePower", thermal.CpuPackagePowerWatts.Value) : "";
+                overviewUsage[0].SetReading(PerformancePolicy.Text("CPU 占用", "CPU usage"), OverviewPercentText(overviewPercentResult), cpuDetail, overviewPercentResult);
+                string gpuValue = gpuPercent.HasValue ? OverviewPercentText(gpuPercent) : Lang.T("overview.gpu.sampling");
+                string gpuDetail = !currentGpuPercent.HasValue && gpuPercent.HasValue ? Lang.T("overview.gpu.lastReading") : "";
+                string gpuSensors = string.Join("\r\n", OverviewGpuSensorLines(thermal, false));
+                overviewUsage[1].SetReading(PerformancePolicy.Text("GPU 占用", "GPU usage"), gpuValue, gpuDetail, gpuPercent, gpuSensors);
+                var accessible = new List<string> { gpuValue };
+                if (gpuDetail.Length > 0) accessible.Add(gpuDetail);
+                if (!string.IsNullOrEmpty(resources.GpuUsageDescription)) accessible.Add(resources.GpuUsageDescription);
+                accessible.AddRange(OverviewGpuSensorLines(thermal, true));
+                overviewUsage[1].AccessibleDescription = string.Join("\r\n", accessible);
                 double? nullable = ((resources.TotalMemoryBytes != 0 && resources.UsedMemoryBytes <= resources.TotalMemoryBytes) ? new double?((double)resources.UsedMemoryBytes * 100.0 / (double)resources.TotalMemoryBytes) : null);
                 string value = (nullable.HasValue ? (OverviewCapacity(resources.UsedMemoryBytes, "0.0") + " / " + OverviewCapacity(resources.TotalMemoryBytes, "0.#") + " GB") : "--");
                 overviewUsage[2].SetReading(PerformancePolicy.Text("内存", "Memory"), value, nullable.HasValue ? OverviewPercentText(nullable) : "", nullable);
@@ -459,8 +488,12 @@ namespace PaviseApp
                     overviewNextTelemetry = 0L;
                     if (!active)
                     {
-                        overviewResources = null;
-                        PresentOverviewResources(null);
+                        OverviewResourceSnapshot previous = overviewResources;
+                        PresentOverviewResources(previous == null ? null : new OverviewResourceSnapshot
+                        {
+                            GpuLastKnownPercent = previous.GpuPercent ?? previous.GpuLastKnownPercent,
+                            GpuUsageDescription = previous.GpuUsageDescription
+                        });
                         ReleaseOverviewTelemetryReader();
                     }
                 }
@@ -535,7 +568,7 @@ namespace PaviseApp
                             }
                             hardware = overviewReader.ReadHardware(display);
                             if (!OverviewTelemetryRequestCurrent(generation)) return;
-                            resources = overviewReader.Sample();
+                            resources = overviewReader.Sample(gameMode != null && gameMode.IsActive);
                         }
                         if (OverviewTelemetryRequestCurrent(generation) && base.IsHandleCreated)
                         {
@@ -671,10 +704,7 @@ namespace PaviseApp
             lblOverviewGuard.TextAlign = ContentAlignment.MiddleLeft;
             swGame = MakeSwitch(gameMode.Enabled, delegate
             {
-                gameMode.Enabled = swGame.Checked;
-                Settings.Save("GameModeOn", swGame.Checked);
-                UpdateModePresentation(true);
-                RefreshOverviewAttention();
+                ApplyGuardSwitch(swGame.Checked);
             });
             swGame.Name = "overviewGuardToggle";
             swGame.OverviewGuard = true;

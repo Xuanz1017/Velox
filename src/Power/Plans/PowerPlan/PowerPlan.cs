@@ -344,16 +344,21 @@ namespace PaviseApp
 
         public static bool HasResidue
         {
+            get { return HasPlanResidue || LaboratoryHasResidue; }
+        }
+
+        // 不含实验室处理器改动的计划残留 实验室会话还活着时它的记录由会话自己恢复
+        internal static bool HasPlanResidue
+        {
             get
             {
                 if (Settings.LoadStr(PresetCreationKey, "").Length != 0) return true;
-                if (!settledRestoreTarget.HasValue && !LaboratoryHasResidue && !IdlePolicyHasResidue)
-                {
-                    return Settings.LoadStr("PrevPowerPlan", "").Length > 0;
-                }
-                return true;
+                if (settledRestoreTarget.HasValue || IdlePolicyHasResidue) return true;
+                return Settings.LoadStr("PrevPowerPlan", "").Length > 0;
             }
         }
+
+        internal static bool LaboratoryResidue { get { return LaboratoryHasResidue; } }
 
 #if PAVISE_SELFTEST || PAVISE_PERFLAB
         internal static IManagedPowerPlans ManagedPlansForTest;
@@ -545,7 +550,11 @@ namespace PaviseApp
         {
             lock (lk)
             {
-                if (HandheldBypass) return false;
+                if (HandheldBypass)
+                {
+                    string pg;
+                    return Settings.TryLoadStr("PgPlanGuid", out pg) && string.IsNullOrEmpty(pg);
+                }
                 if (!RestoreLaboratoryBeforeCoreChange()) return false;
                 return RemoveManagedPlanCore();
             }
@@ -615,7 +624,7 @@ namespace PaviseApp
             return false;
         }
 
-        private static string PlanLabelOf(string id)
+        internal static string PlanLabelOf(string id)
         {
             Guid g;
             if (!TryGuid(id, out g))
@@ -629,7 +638,11 @@ namespace PaviseApp
         {
             lock (lk)
             {
-                if (HandheldBypass) return false;
+                if (HandheldBypass)
+                {
+                    string defPlan;
+                    return Settings.TryLoadStr("DefaultPlanGuid", out defPlan) && string.IsNullOrEmpty(defPlan);
+                }
                 if (!RestoreLaboratoryBeforeCoreChange()) return false;
                 return RemoveCreatedPlanCore();
             }

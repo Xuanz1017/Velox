@@ -13,6 +13,7 @@ namespace PaviseApp
     internal static class BackgroundGovernanceRuntimeChecks
     {
         private static int checks;
+        internal static int PriorityQueries;
         private static void Check(bool pass, string message) { checks++; if (!pass) throw new InvalidOperationException(message); }
         private static int RunPriorityWorker()
         {
@@ -43,15 +44,16 @@ namespace PaviseApp
         private static void OrdinaryIdleReapply()
         {
             const long Second = TimeSpan.TicksPerSecond;
-            Check(!SuppressionCore.OrdinaryReapplyWanted(0x20, 0, 0, Second, Second), "The first audit must only record a CPU baseline");
-            Check(SuppressionCore.OrdinaryReapplyWanted(0x20, 0, Second, Second * 6 / 100, 2 * Second), "A normal-priority process using 6% of a core was left unsuppressed");
-            Check(!SuppressionCore.OrdinaryReapplyWanted(0x20, 0, Second, Second * 4 / 100, 2 * Second), "A nearly idle process was suppressed again");
-            Check(SuppressionCore.OrdinaryReapplyWanted(0x4000, 0, Second, Second, 2 * Second)
-                && SuppressionCore.OrdinaryReapplyWanted(0x8000, 0, Second, Second, 2 * Second), "Below/above-normal busy processes were not suppressed again");
+            Check(!SuppressionCore.OrdinaryReapplyBusy(0, 0, Second, Second), "The first audit must only record a CPU baseline");
+            Check(SuppressionCore.OrdinaryReapplyBusy(0, Second, Second * 6 / 100, 2 * Second), "A process using 6% of a core was considered inactive");
+            Check(SuppressionCore.OrdinaryReapplyBusy(0, Second, Second / 20, 2 * Second), "A process at the 5% threshold was considered inactive");
+            Check(!SuppressionCore.OrdinaryReapplyBusy(0, Second, Second * 4 / 100, 2 * Second), "A nearly idle process was considered busy");
+            foreach (uint changed in new[] { 0x4000u, 0x20u, 0x8000u })
+                Check(SuppressionCore.OrdinaryReapplyAllowed(changed), "Eligible priority excluded from busy reapply: 0x" + changed.ToString("X"));
             foreach (uint kept in new[] { 0x40u, 0x80u, 0x100u, 0u })
-                Check(!SuppressionCore.OrdinaryReapplyWanted(kept, 0, Second, Second, 2 * Second), "Idle, high, realtime or unreadable priority was rewritten: 0x" + kept.ToString("X"));
-            Check(!SuppressionCore.OrdinaryReapplyWanted(0x20, 5 * Second, Second, Second, 2 * Second), "A CPU counter that went backwards was trusted");
-            Check(!SuppressionCore.OrdinaryReapplyWanted(0x20, 0, 2 * Second, Second, 2 * Second), "A zero-length interval was trusted");
+                Check(!SuppressionCore.OrdinaryReapplyAllowed(kept), "Idle, high, realtime or unreadable priority was eligible for reapply: 0x" + kept.ToString("X"));
+            Check(!SuppressionCore.OrdinaryReapplyBusy(5 * Second, Second, Second, 2 * Second), "A CPU counter that went backwards was trusted");
+            Check(!SuppressionCore.OrdinaryReapplyBusy(0, 2 * Second, Second, 2 * Second), "A zero-length interval was trusted");
 
             int occurrence = 0;
             foreach (uint changed in new[] { 32u, 128u })
@@ -63,10 +65,18 @@ namespace PaviseApp
                     Acquire(core, worker);
                     Check(Native.GetPriorityClass(worker.Handle) == 64, "Reapply fixture did not start at Idle");
                     worker.Change("priority " + changed);
+                    int before = PriorityQueries;
                     Check(core.Reconcile(worker.Pid, worker.Name, SuppressReason.Background, true), "Baseline audit lost the process");
+                    Check(PriorityQueries == before, "Baseline audit queried native priority " + (PriorityQueries - before) + " times");
                     Check(Native.GetPriorityClass(worker.Handle) == changed, "The baseline audit rewrote priority before measuring CPU use");
+                    Thread.Sleep(100);
+                    before = PriorityQueries;
+                    Check(core.Reconcile(worker.Pid, worker.Name, SuppressReason.Background, true), "Idle audit lost the process");
+                    Check(PriorityQueries == before, "Inactive worker triggered a native priority query");
                     worker.Change("spin 400");
+                    before = PriorityQueries;
                     Check(core.Reconcile(worker.Pid, worker.Name, SuppressReason.Background, true), "Busy audit lost the process");
+                    Check(PriorityQueries == before + 1, "Busy worker did not get exactly one native priority query");
                     uint expected = changed == 32u ? 64u : changed;
                     Check(Native.GetPriorityClass(worker.Handle) == expected,
                         "Busy process changed to 0x" + changed.ToString("X") + " ended at 0x" + Native.GetPriorityClass(worker.Handle).ToString("X"));
@@ -329,13 +339,12 @@ namespace PaviseApp
                     Check(Native.GetPriorityClass(worker.Handle) == (cpuChanged ? 32u : 64u), "Game one audit changed CPU priority");
                 }
 
-                core.SetFocusedResourceJobs(false, null);
+                core.ReleaseResourceJobs();
                 Check(core.Release(worker.Pid, SuppressReason.Background) && !core.BackgroundReleasePending,
                     "Disabling governance did not settle the background release");
                 Check(Native.GetPriorityClass(worker.Handle) == (cpuChanged ? 32u : 128u), "Disabling governance restored the wrong CPU value");
                 if (timerSupported) worker.CheckPower(timerChanged ? 4 : 0, 0, "Disabling governance restored the wrong timer value");
 
-                core.SetFocusedResourceJobs(true, null);
                 Acquire(core, worker);
                 Check(Native.GetPriorityClass(worker.Handle) == (cpuChanged ? 32u : 64u), "Re-enabling governance rearmed the wrong CPU attempt");
                 if (timerSupported) worker.CheckPower(5, timerChanged ? 1 : 5, "Re-enabling governance rearmed the wrong timer attempt");
@@ -569,7 +578,7 @@ namespace PaviseApp
                         core.BeginBackgroundJournalRound();
                         try
                         {
-                            core.SetFocusedResourceJobs(false, null);
+                            core.ReleaseResourceJobs();
                             Check(core.ReleaseReason(SuppressReason.Background) == 1, exit + " session release failed");
                         }
                         finally { core.EndBackgroundJournalRound(false); }
@@ -659,6 +668,50 @@ namespace PaviseApp
                 "Retired levels must be removed without losing other overrides");
         }
 
+        // 首次压制和第一次纠正后各有两轮 4 秒快速复查 程序之后还反复改回 就按 20 到 30 秒的常规节奏 不再每 4 秒重压
+        private static void DriftCorrectionCadence()
+        {
+            Type entryType = typeof(SuppressionCore).GetNestedType("Entry", BindingFlags.NonPublic);
+            MethodInfo schedule = typeof(SuppressionCore).GetMethod("ScheduleAfterApply", BindingFlags.Static | BindingFlags.NonPublic);
+            Check(entryType != null && schedule != null, "Suppression entry or scheduler not found");
+            object entry = Activator.CreateInstance(entryType, true);
+            Func<string, object> get = name => entryType.GetField(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).GetValue(entry);
+            Func<double> secondsAhead = () => (new DateTime((long)get("NextReconcileTicks"), DateTimeKind.Utc) - DateTime.UtcNow).TotalSeconds;
+            const int pid = 4242;
+            for (int apply = 1; apply <= 5; apply++)
+            {
+                schedule.Invoke(null, new object[] { entry, true, pid });
+                double ahead = secondsAhead();
+                int remaining = (int)get("FastReconcileRemaining");
+                if (apply <= SuppressionCore.MaxFastReconcileArms)
+                    Check(remaining == 2 && ahead > 3 && ahead <= 4.1, "Apply " + apply + " lost its fast follow-up: remaining=" + remaining + " ahead=" + ahead.ToString("F1"));
+                else
+                    Check(remaining == 0 && ahead >= 19.5 && ahead <= 31, "Repeated drift correction " + apply + " still re-armed fast checks: remaining=" + remaining + " ahead=" + ahead.ToString("F1"));
+            }
+            Check((int)get("FastReconcileArms") == SuppressionCore.MaxFastReconcileArms, "Fast check budget overflowed");
+        }
+
+        // 游戏优先级的轻量回读 每 3 秒最多一次 一分钟内纠正 3 次后不再提前核对 换进程重新计数
+        private static void GamePriorityWatch()
+        {
+            var watch = new PriorityWatch();
+            long now = DateTime.UtcNow.Ticks, second = TimeSpan.TicksPerSecond;
+            Check(watch.TryBegin(100, 7, now), "First priority read was not allowed");
+            Check(!watch.TryBegin(100, 7, now + 2 * second), "Priority was read again inside 3 seconds");
+            Check(watch.TryBegin(100, 7, now + 3 * second), "Priority read was not allowed after 3 seconds");
+            for (int i = 0; i < PriorityWatch.MaxCorrectionsPerMinute; i++) watch.RecordCorrection(now + 3 * second);
+            Check(!watch.TryBegin(100, 7, now + 6 * second), "A game that keeps resetting its priority was still re-audited early");
+            Check(watch.TryBegin(100, 7, now + 61 * second), "The correction budget did not recover after a minute");
+            watch.RecordCorrection(now + 61 * second); watch.RecordCorrection(now + 61 * second); watch.RecordCorrection(now + 61 * second);
+            Check(watch.TryBegin(200, 9, now + 62 * second), "A new game process inherited the old correction budget");
+            Check(watch.TryBegin(100, 8, now + 66 * second), "A reused PID with a new creation time inherited the old budget");
+            uint high = Native.HIGH_PRIORITY_CLASS, normal = 0x20, realtime = Native.REALTIME_PRIORITY_CLASS;
+            Check(PriorityWatch.NeedsAudit(high, normal, 7, 7), "A priority reset to Normal was not flagged");
+            Check(!PriorityWatch.NeedsAudit(high, high, 7, 7) && !PriorityWatch.NeedsAudit(high, realtime, 7, 7), "A satisfied priority was flagged");
+            Check(!PriorityWatch.NeedsAudit(high, normal, 8, 7), "A different process with the same PID was flagged");
+            Check(!PriorityWatch.NeedsAudit(high, 0, 7, 7), "An unreadable priority was flagged");
+        }
+
         private static int Main(string[] args)
         {
             if (args.Length == 1 && args[0] == "--priority-worker") return RunPriorityWorker();
@@ -667,13 +720,10 @@ namespace PaviseApp
                 Settings.UseTransientStoreForCurrentProcess();
                 if (args.Length == 4 && args[0] == "--restart-controller") return RestartedController(args);
                 GlobalMigration(); GameProfileMigration();
-                Check(BackgroundGovernancePolicy.FocusCpuRate == 1u,
-                    "Focused CPU rate must be 0.01% of total CPU capacity regardless of logical processor count");
-                Check(BackgroundGovernancePolicy.FocusIoBandwidth == 10L * 1024 * 1024, "Focused disk limit changed");
                 Check(RecoveryRecordKeys.Contains(RetiredBackgroundCpuCap.ReceiptKey) && RecoveryRecordKeys.Contains(RetiredBackgroundCpuCap.LegacyReceiptKey),
                     "Retired CPU cap receipts must still be swept by reset and settings archival");
                 NativeOrdinaryValues(); NativeOrdinarySessionsAndRelease();
-                JournalPublishRetries(); OrdinaryOwnershipFailure(); OrdinaryIdleReapply();
+                JournalPublishRetries(); OrdinaryOwnershipFailure(); OrdinaryIdleReapply(); DriftCorrectionCadence(); GamePriorityWatch();
                 Console.WriteLine("PASS Background governance runtime: " + checks + " checks; native priority and timer on owned processes; isolated settings and profile storage"); return 0;
             }
             catch (Exception e) { Console.Error.WriteLine(e); return 1; }

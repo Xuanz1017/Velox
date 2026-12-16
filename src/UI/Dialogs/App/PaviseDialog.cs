@@ -53,6 +53,16 @@ namespace PaviseApp
 
         private float sweep;
 
+        // 顶部流光只在对话框真正处于前台时走 后台进程弹出的对话框只在本线程内激活 收不到失活消息 所以按前台窗口判断
+        private Timer sweepTimer;
+
+        private const int SweepFrameMs = 33;
+
+        private const int SweepIdleMs = 500;
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
         private Rectangle titleRect;
 
         private const TextFormatFlags BodyTextFlags = TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding;
@@ -340,9 +350,12 @@ namespace PaviseApp
                 }
             };
             Timer timer = new Timer();
-            timer.Interval = 33;
+            timer.Interval = SweepFrameMs;
             timer.Tick += delegate
             {
+                int interval = SweepInterval(IsHandleCreated && GetForegroundWindow() == Handle);
+                if (timer.Interval != interval) timer.Interval = interval;
+                if (interval != SweepFrameMs) return;
                 sweep += 0.012f;
                 if (sweep > 1f)
                 {
@@ -350,12 +363,47 @@ namespace PaviseApp
                 }
                 Invalidate(new Rectangle(0, 0, base.Width, Theme.S(4)));
             };
-            timer.Start();
+            sweepTimer = timer;
             base.Disposed += delegate
             {
                 timer.Stop();
                 timer.Dispose();
             };
+        }
+
+        internal static int SweepInterval(bool foreground)
+        {
+            return foreground ? SweepFrameMs : SweepIdleMs;
+        }
+
+        internal static bool SweepWanted(bool visible, FormWindowState state)
+        {
+            return visible && state != FormWindowState.Minimized;
+        }
+
+        private void SyncSweep()
+        {
+            if (sweepTimer == null) return;
+            sweepTimer.Enabled = SweepWanted(base.Visible, base.WindowState);
+        }
+
+        protected override void OnActivated(EventArgs e)
+        {
+            base.OnActivated(e);
+            // 用户切回来时立刻恢复流光 不等下一次慢速检查
+            if (sweepTimer != null && sweepTimer.Enabled) sweepTimer.Interval = SweepFrameMs;
+        }
+
+        protected override void OnVisibleChanged(EventArgs e)
+        {
+            base.OnVisibleChanged(e);
+            SyncSweep();
+        }
+
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            SyncSweep();
         }
 
         protected override void OnShown(EventArgs e)
@@ -465,11 +513,16 @@ namespace PaviseApp
             graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
             Color kindColor = KindColor;
             Rectangle rect = new Rectangle(0, 0, base.Width, base.Height);
-            using (SolidBrush brush = new SolidBrush(Theme.Bg))
-            {
-                graphics.FillRectangle(brush, rect);
-            }
             int height = Theme.S(4);
+            // 流光每帧只失效顶部色条 这里只重画色条和边框 不再重排全部文字
+            bool stripOnly = e.ClipRectangle.Bottom <= height;
+            if (!stripOnly)
+            {
+                using (SolidBrush brush = new SolidBrush(Theme.Bg))
+                {
+                    graphics.FillRectangle(brush, rect);
+                }
+            }
             using (SolidBrush brush2 = new SolidBrush(kindColor))
             {
                 graphics.FillRectangle(brush2, 0, 0, base.Width, height);
@@ -478,10 +531,20 @@ namespace PaviseApp
             {
                 int scaledDimension = Theme.S(150);
                 Rectangle rect2 = new Rectangle((int)(sweep * (float)(base.Width + scaledDimension)) - scaledDimension, 0, scaledDimension, height);
-                Region clip = graphics.Clip;
-                graphics.SetClip(new Rectangle(0, 0, base.Width, height), CombineMode.Replace);
-                graphics.FillRectangle(brush3, rect2);
-                graphics.Clip = clip;
+                using (Region clip = graphics.Clip)
+                {
+                    graphics.SetClip(new Rectangle(0, 0, base.Width, height), CombineMode.Replace);
+                    graphics.FillRectangle(brush3, rect2);
+                    graphics.Clip = clip;
+                }
+            }
+            if (stripOnly)
+            {
+                using (Pen pen3 = new Pen(Theme.StrokeHi))
+                {
+                    graphics.DrawRectangle(pen3, 0, 0, base.Width - 1, base.Height - 1);
+                }
+                return;
             }
             int scaledDimension2 = Theme.S(9);
             int scaledDimension3 = Theme.S(74);
@@ -516,7 +579,7 @@ namespace PaviseApp
             }
         }
 
-        private static DialogResult Run(IWin32Window owner, string title, string body, DlgKind kind, string okText, string cancelText)
+        internal static DialogResult Run(IWin32Window owner, string title, string body, DlgKind kind, string okText, string cancelText)
         {
             using (PaviseDialog paviseDialog = new PaviseDialog(title, body, kind, okText, cancelText, null, DlgW, owner))
             {
@@ -617,6 +680,19 @@ namespace PaviseApp
         public static bool Confirm(IWin32Window owner, string title, string body, DlgKind kind, Control content, int width)
         {
             using (PaviseDialog paviseDialog = new PaviseDialog(title, body, kind, Lang.T("dlg.confirm"), Lang.T("dlg.cancel"), content, width, owner))
+            {
+                Form form = owner as Form;
+                if (form == null || !form.Visible)
+                {
+                    paviseDialog.StartPosition = FormStartPosition.CenterScreen;
+                }
+                return ((owner != null) ? paviseDialog.ShowDialog(owner) : paviseDialog.ShowDialog()) == DialogResult.OK;
+            }
+        }
+
+        public static bool Confirm(IWin32Window owner, string title, string body, DlgKind kind, Control content, int width, string okText, string cancelText)
+        {
+            using (PaviseDialog paviseDialog = new PaviseDialog(title, body, kind, okText, cancelText, content, width, owner))
             {
                 Form form = owner as Form;
                 if (form == null || !form.Visible)

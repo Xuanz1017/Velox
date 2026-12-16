@@ -126,6 +126,14 @@ namespace PaviseApp
 
             internal bool GlobalTimerOwned;
 
+            internal bool WindowedReadable;
+
+            internal bool WindowedSupported;
+
+            internal bool WindowedOn;
+
+            internal bool WindowedOwned;
+
             internal EnvironmentTuningObservation Tuning;
         }
 
@@ -174,12 +182,15 @@ namespace PaviseApp
 
             // 性能优先级和游戏线程提优只在这里逐游戏设置 默认开
             private readonly FamilySuppressionSwitch performance, threadBoost;
-            private readonly TechSelect performancePriority;
             private readonly FamilySuppressionSwitch affinity;
+
+            // 提优范围一行 选择框加自动档的判定状态和重新判定
+            private readonly BoostScopeRow boostScopeRow;
+            private readonly TechSelect boostScope;
+            private readonly int boostScopeSelectWidth;
             private readonly System.Windows.Forms.Timer failureTimer = new System.Windows.Forms.Timer { Interval = 2000 };
 
             // 反作弊压制只在开了这款游戏的对局里生效 默认关
-            private readonly FamilySuppressionSwitch antiCheat;
 
             private readonly FamilySuppressionSwitch family;
 
@@ -191,6 +202,9 @@ namespace PaviseApp
             private readonly TechSelect frameGenerationMultiplier;
 
             private readonly FamilySuppressionSwitch fullscreen;
+            private readonly BoostScopeRow displayRow;
+
+            private readonly GameCardDetailsButton displaySettings;
 
             // 关闭 CFG 写进系统的逐程序设置 默认关 开启前确认风险
             private readonly FamilySuppressionSwitch controlFlowGuard;
@@ -222,14 +236,18 @@ namespace PaviseApp
                 BackColor = Theme.Card;
                 AutoScroll = false;
                 core = MakeOption("libraryCoreToggle", Lang.T("lib.cores.range"), true, form.ToggleGameCoreScheduling);
-                performance = MakeOption("libraryPerformanceToggle", Lang.T("gm.scheduling.resources.title"), true, form.ToggleGamePerformancePriority);
-                string[] priorityLabels = GameCpuPriorityLabels();
-                int priorityWidth = Math.Max(TextRenderer.MeasureText(priorityLabels[0], DsType.Font(DsText.Body)).Width,
-                    TextRenderer.MeasureText(priorityLabels[1], DsType.Font(DsText.Body)).Width);
-                performancePriority = MakeRowSelect(performance, "libraryPerformancePrioritySettings", Dpi.U(priorityWidth) + 62,
-                    priorityLabels, form.SetGameCpuPriority);
+                performance = MakeOption("libraryPerformanceToggle", Lang.T("gm.scheduling.resources.title"), false, form.ToggleGamePerformancePriority);
                 threadBoost = MakeOption("libraryThreadBoostToggle", Lang.T("auto.threadboost"), false, form.ToggleGameThreadBoost);
-                antiCheat = MakeOption("libraryAceToggle", Lang.T("lib.ace"), false, form.ToggleGameAntiCheatSuppression);
+                boostScopeRow = new BoostScopeRow { Name = "libraryBoostScopeRow", Text = Lang.T("boostscope.title") };
+                Controls.Add(boostScopeRow);
+                string[] scopeLabels = BoostScopeLabels();
+                int scopeLabelWidth = 0;
+                foreach (string label in scopeLabels) scopeLabelWidth = Math.Max(scopeLabelWidth, TextRenderer.MeasureText(label, DsType.Font(DsText.Body)).Width);
+                boostScopeSelectWidth = Dpi.U(scopeLabelWidth) + 62;
+                boostScope = new TechSelect { Name = "libraryBoostScopeSettings", CurrentBadge = Lang.T("schedule.manual.selected") };
+                boostScope.SetItems(scopeLabels);
+                boostScope.SelectionChanged += delegate(int index) { if (item != null) form.SetGameBoostScope(item.Profile.Id, index); };
+                Controls.Add(boostScope);
                 family = MakeOption("libraryFamilyToggle", Lang.T("lib.family.suppress"), false, form.ToggleGameFamilySuppression);
                 rebar = MakeOption("libraryRebarToggle", Lang.T("lib.rebar"), false, form.ToggleGameRebar);
                 lowLatency = MakeOption("libraryLowLatencyToggle", Lang.T("lib.lowlatency"), false, form.ToggleGameLowLatency);
@@ -238,11 +256,16 @@ namespace PaviseApp
                     new[] { "2×", "3×" }, (id, index) => form.SetGameFrameGenerationMultiplier(id, index + 2));
                 fullscreen = MakeOption("libraryFullscreenToggle", Lang.T("lib.fso"), false, form.ToggleGameFullscreenOptimizations);
                 controlFlowGuard = MakeOption("libraryCfgToggle", Lang.T("lib.cfg"), false, form.ToggleGameControlFlowGuard);
+                // 显示设置和其他行同一种行样式 右侧调整按钮打开弹窗
+                displayRow = new BoostScopeRow { Name = "libraryDisplayRow", Text = Lang.T("lib.display.title"), IconKey = "fullscreen" };
+                Controls.Add(displayRow);
+                displaySettings = new GameCardDetailsButton { Name = "libraryDisplaySettings", ShowAdjustLabel = true, AccessibleName = Lang.T("lib.display.title"), TabIndex = 15 };
+                displaySettings.Click += delegate { ShowDisplayOptions(); };
+                Controls.Add(displaySettings);
                 core.IconKey = "core";
                 core.DetailsWidth = 62;
                 performance.IconKey = "core";
                 threadBoost.IconKey = "core";
-                antiCheat.IconKey = "ace";
                 family.IconKey = "family";
                 rebar.IconKey = "rebar";
                 lowLatency.IconKey = "lowlatency";
@@ -283,21 +306,34 @@ namespace PaviseApp
                 coreDetails.TabIndex = 1;
                 owner.criticalThreadEditor.TabIndex = 2;
                 performance.TabIndex = 3;
-                performancePriority.TabIndex = 4;
-                threadBoost.TabIndex = 5;
-                antiCheat.TabIndex = 6;
-                family.TabIndex = 7;
-                rebar.TabIndex = 8;
-                lowLatency.TabIndex = 9;
-                frameGeneration.TabIndex = 10;
-                frameGenerationMultiplier.TabIndex = 11;
-                fullscreen.TabIndex = 12;
-                controlFlowGuard.TabIndex = 13;
+                threadBoost.TabIndex = 4;
+                boostScope.TabIndex = 5;
+                family.TabIndex = 8;
+                rebar.TabIndex = 9;
+                lowLatency.TabIndex = 10;
+                frameGeneration.TabIndex = 11;
+                frameGenerationMultiplier.TabIndex = 12;
+                fullscreen.TabIndex = 13;
+                controlFlowGuard.TabIndex = 14;
                 RefreshItem(initial);
                 failureTimer.Tick += delegate { RefreshSchedulingFailures(); };
                 HandleCreated += delegate { failureTimer.Enabled = Visible; };
                 VisibleChanged += delegate { failureTimer.Enabled = Visible && IsHandleCreated && !Disposing; };
                 HandleDestroyed += delegate { failureTimer.Stop(); };
+            }
+
+            private void ShowDisplayOptions()
+            {
+                if (item == null || item.Profile == null) return;
+                GameProfile profile = owner.FindLibraryProfile(item.Profile.Id);
+                if (profile == null) return;
+                var policy = new GameDisplayPolicy(profile);
+                var capabilities = owner.gameMode.ReadGameDisplayCapabilities(profile.Id, owner.IsHandleCreated ? owner.Handle : IntPtr.Zero);
+                using (var dialog = new GameDisplaySettingsDialog(policy, capabilities,
+                    (refresh, resolution, hdr) => owner.gameMode.SetGameDisplayPolicy(profile.Id, refresh, resolution, hdr)))
+                {
+                    dialog.ShowDialog(FindForm() ?? owner);
+                }
             }
 
             internal static string CoreRangeSummary(ManualCorePlan plan)
@@ -363,10 +399,12 @@ namespace PaviseApp
                     ApplySchedulingStatus(null, null, null, null);
                     showLolOptimization = false;
                     family.Visible = family.TabStop = family.Checked = false;
+                    displaySettings.Enabled = false;
                     Arrange();
                     return;
                 }
                 GameProfile profile = item.Profile;
+                displaySettings.Enabled = !owner.gameMode.ProfileStoreSaveFailed;
                 showLolOptimization = FamilyBoundary.SupportsLolOptimization(profile.ExecutablePath);
                 // 压制家族进程放在英雄联盟卡片里 对局真无头右侧 这一行只保留状态不再显示
                 family.Visible = family.TabStop = false;
@@ -380,14 +418,17 @@ namespace PaviseApp
                 core.SummaryColor = core.Checked && corePlan == null ? Theme.Warning : Color.Empty;
                 // 没单独关掉的游戏显示为开
                 performance.Checked = corePolicy.BoostGame;
-                performancePriority.SetSilently(GameCpuPriorityIndex(corePolicy));
-                performancePriority.Enabled = !owner.boostChangeBusy;
-                performancePriority.AccessibleName = profile.Name + " · " + Lang.T("lib.priority.cpu.class");
-                performancePriority.AccessibleDescription = Lang.T("gm.scheduling.resources.detail");
-                tips.SetToolTip(performancePriority, performancePriority.AccessibleDescription);
                 threadBoost.Checked = corePolicy.ThreadBoostOn;
                 performance.Summary = threadBoost.Summary = "";
                 performance.Enabled = threadBoost.Enabled = !owner.boostChangeBusy;
+                int scopeIndex = BoostScopeIndex(profile);
+                boostScope.SetSilently(scopeIndex);
+                boostScope.Enabled = !owner.boostChangeBusy;
+                boostScope.AccessibleName = profile.Name + " · " + Lang.T("boostscope.title");
+                string scopeHelp = BoostScopeHelp(scopeIndex);
+                boostScope.AccessibleDescription = scopeHelp;
+                tips.SetToolTip(boostScope, scopeHelp);
+                tips.SetToolTip(boostScopeRow, scopeHelp);
                 family.Checked = showLolOptimization && profile.SuppressFamilyBackground;
                 family.Gated = !item.RendererObserved;
                 rebar.Checked = corePolicy.NvRebar;
@@ -395,28 +436,28 @@ namespace PaviseApp
                 lowLatency.Checked = corePolicy.NvLowLatency;
                 frameGeneration.Checked = FrameGenerationService.IsEnabled(profile);
                 frameGeneration.AccessibleName = profile.Name + " · " + frameGeneration.Text;
-                frameGeneration.AccessibleDescription = Lang.T("lib.framegen.tip");
+                bool frameGenerationOs = FrameGenerationService.OsSupported;
+                frameGeneration.Enabled = frameGenerationOs || frameGeneration.Checked;
+                frameGeneration.Summary = frameGenerationOs ? "" : Lang.T("lib.framegen.os");
+                frameGenerationMultiplier.Visible = frameGenerationOs;
+                frameGeneration.AccessibleDescription = frameGenerationOs ? Lang.T("lib.framegen.tip") : Lang.T("lib.framegen.os");
                 tips.SetToolTip(frameGeneration, frameGeneration.AccessibleName + Environment.NewLine + frameGeneration.AccessibleDescription);
                 frameGenerationMultiplier.SetSilently(FrameGenerationService.MultiplierFor(profile) - 2);
                 frameGenerationMultiplier.AccessibleName = profile.Name + " · " + Lang.T("lib.framegen.multiplier");
                 tips.SetToolTip(frameGenerationMultiplier, frameGenerationMultiplier.AccessibleName);
                 fullscreen.Checked = profile.DisableFullscreenOptimizations;
-                antiCheat.Checked = AntiCheatSuppressionPolicy.Enabled(profile);
-                antiCheat.Summary = Lang.T(antiCheat.Checked ? "lib.ace.on" : "lib.ace.off");
-                antiCheat.Enabled = !owner.antiCheatChangeBusy;
                 family.Enabled = !owner.familyChangeBusy;
                 rebar.Enabled = !owner.rebarChangeBusy;
                 lowLatency.Enabled = !owner.lowLatencyChangeBusy;
                 fullscreen.Enabled = !owner.fullscreenOptimizationsChangeBusy;
                 controlFlowGuard.Checked = profile.DisableControlFlowGuard;
                 controlFlowGuard.Enabled = !owner.cfgChangeBusy;
-                FamilySuppressionSwitch[] familySuppressionSwitchItems = new FamilySuppressionSwitch[9] { core, performance, threadBoost, antiCheat, family, rebar, lowLatency, fullscreen, controlFlowGuard };
-                string[] textEntries = new string[9]
+                FamilySuppressionSwitch[] familySuppressionSwitchItems = new FamilySuppressionSwitch[8] { core, performance, threadBoost, family, rebar, lowLatency, fullscreen, controlFlowGuard };
+                string[] textEntries = new string[8]
                 {
                     "lib.cores.toggle.tip",
                     "gm.scheduling.resources.detail",
                     "lib.threadboost.tip",
-                    "lib.ace.tip",
                     item.RendererObserved ? "lib.family.tip" : "lib.family.gated.body",
                     "lib.rebar.tip",
                     "lib.lowlatency.tip",
@@ -462,6 +503,64 @@ namespace PaviseApp
                 Invalidate(true);
             }
 
+            private static string BoostScopeHelp(int index)
+            {
+                return Lang.T(index == 0 ? "boostscope.threads.detail" : "boostscope.process.detail");
+            }
+
+            // 提优范围这一行只有标题和右侧的选择框 不带开关
+            private sealed class BoostScopeRow : Control
+            {
+                internal BoostScopeRow()
+                {
+                    TabStop = false;
+                    SetStyle(ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+                }
+
+                internal static Color Surface
+                {
+                    get { return Col.Lerp(Theme.Inset, Theme.Accent, 0.015f); }
+                }
+
+                internal int TitleWidth
+                {
+                    get { return TextRenderer.MeasureText(Text, Theme.UI(8f, true), Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding).Width; }
+                }
+
+                internal int SelectWidth;
+
+                internal string IconKey = "core";
+
+                protected override void OnTextChanged(EventArgs e)
+                {
+                    base.OnTextChanged(e);
+                    Invalidate();
+                }
+
+                protected override void OnPaintBackground(PaintEventArgs e)
+                {
+                    using (SolidBrush brush = new SolidBrush(Theme.Card)) e.Graphics.FillRectangle(brush, ClientRectangle);
+                }
+
+                protected override void OnPaint(PaintEventArgs e)
+                {
+                    if (Width < 2 || Height < 2) return;
+                    Graphics graphics = e.Graphics;
+                    graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                    Rectangle rectangle = new Rectangle(0, 0, Width - 1, Height - 1);
+                    using (System.Drawing.Drawing2D.GraphicsPath path = Theme.TechPath(rectangle, Theme.S(6)))
+                    {
+                        using (SolidBrush brush = new SolidBrush(Surface)) graphics.FillPath(brush, path);
+                        using (Pen pen = new Pen(Theme.Stroke)) graphics.DrawPath(pen, path);
+                    }
+                    GameTuningIcons.Draw(graphics, new Rectangle(Theme.S(10), (Height - Theme.S(14)) / 2, Theme.S(14), Theme.S(14)), IconKey, Theme.Dim);
+                    int left = Theme.S(32);
+                    int right = Math.Max(left + 1, Width - SelectWidth - Theme.S(8));
+                    TextRenderer.DrawText(graphics, Text, Theme.UI(8f, true), new Rectangle(left, 0, right - left, Height), Enabled ? Theme.Fg : Theme.Faint,
+                        TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+                }
+            }
+
             private static void ArrangeRowSelect(FamilySuppressionSwitch row, TechSelect select)
             {
                 int width = Theme.S(row.DetailsWidth - 8);
@@ -483,23 +582,7 @@ namespace PaviseApp
             {
                 SetFailure(core, PolicyCatalog.KeyAutoCores, coreKey, Lang.T("lib.cores.toggle.tip"));
                 SetFailure(affinity, PolicyCatalog.KeyGameScheduling, affinityKey, owner.criticalThreadHelp.Text);
-                string realtimeStatusKey = item != null && item.Profile != null && owner.gameMode != null
-                    ? owner.gameMode.GetRealtimePriorityStatusKey(item.Profile.Id) : null;
-                string realtimeStatus = Lang.T(realtimeStatusKey) ?? "";
-                bool denied = realtimeStatusKey == "lib.runtime.realtime.privilege" || realtimeStatusKey == "lib.runtime.realtime.denied";
-                if (denied && (performanceKey == "lib.runtime.priority.cpu" || performanceKey == "lib.runtime.priority.access"))
-                    performanceKey = null;
-                if (performance.Summary != realtimeStatus)
-                {
-                    performance.Summary = realtimeStatus;
-                    performance.SummaryColor = denied ? Theme.Warning : Color.Empty;
-                    performance.Invalidate();
-                }
-                string priorityHelp = Lang.T("gm.scheduling.resources.detail");
-                if (realtimeStatus.Length > 0) priorityHelp = realtimeStatus + Environment.NewLine + priorityHelp;
-                SetFailure(performance, PolicyCatalog.KeyBoost, performanceKey, priorityHelp);
-                performancePriority.AccessibleDescription = priorityHelp;
-                if (tips.GetToolTip(performancePriority) != priorityHelp) tips.SetToolTip(performancePriority, priorityHelp);
+                SetFailure(performance, PolicyCatalog.KeyBoost, performanceKey, Lang.T("gm.scheduling.resources.detail"));
                 SetFailure(threadBoost, ThreadBoostSelection.Key, boostKey, Lang.T("lib.threadboost.tip"));
             }
 
@@ -545,7 +628,11 @@ namespace PaviseApp
                     // 左栏标题后要容纳摘要、开关和“调整”。两栏都放得下才并排。
                     int summaryColumn = Math.Max(Math.Max(core.NaturalSummaryLeft(), affinity.NaturalSummaryLeft()),
                         Math.Max(performance.NaturalSummaryLeft(), threadBoost.NaturalSummaryLeft()));
-                    int minimumSchedulingWidth = Math.Max(performance.PreferredSize.Width, Math.Max(Theme.S(384), summaryColumn + Theme.S(200)));
+                    int minimumSchedulingWidth = Math.Max(Theme.S(384), summaryColumn + Theme.S(200));
+                    // 提优范围一行要放下标题和选择框
+                    int scopeSelectPixels = Theme.S(boostScopeSelectWidth);
+                    boostScopeRow.SelectWidth = scopeSelectPixels;
+                    minimumSchedulingWidth = Math.Max(minimumSchedulingWidth, Theme.S(32) + boostScopeRow.TitleWidth + Theme.S(20) + scopeSelectPixels);
                     int gap = Theme.S(16);
                     int available = width - gap;
                     bool twoColumns = available >= minimumSchedulingWidth + minimumOtherWidth;
@@ -570,8 +657,12 @@ namespace PaviseApp
                     // 亲和性下面接这款游戏的性能优先级和游戏线程提优 三项同属“调度与优先级”
                     performance.SetBounds(0, owner.criticalThreadEditor.Bottom + Theme.S(8), schedulingWidth, Theme.S(40));
                     threadBoost.SetBounds(0, performance.Bottom + Theme.S(8), schedulingWidth, Theme.S(40));
-                    antiCheat.SetBounds(0, threadBoost.Bottom + Theme.S(8), schedulingWidth, Theme.S(40));
-                    int otherTop = twoColumns ? cpuTitle.Top : antiCheat.Bottom + Theme.S(12);
+                    boostScopeRow.SetBounds(0, threadBoost.Bottom + Theme.S(8), schedulingWidth, Theme.S(40));
+                    int scopeWidth = Theme.S(boostScopeSelectWidth - 8);
+                    boostScope.Bg = BoostScopeRow.Surface;
+                    boostScope.SetBounds(boostScopeRow.Right - scopeWidth - Theme.S(4), boostScopeRow.Top + Theme.S(4), scopeWidth, Theme.S(32));
+                    boostScope.BringToFront();
+                    int otherTop = twoColumns ? cpuTitle.Top : boostScopeRow.Bottom + Theme.S(12);
                     otherTitle.SetBounds(otherLeft + Theme.S(4), otherTop, Math.Max(1, otherWidth - Theme.S(8)), Theme.S(22));
                     int rowTop = otherTitle.Bottom + Theme.S(4);
                     foreach (FamilySuppressionSwitch row in otherRows)
@@ -579,9 +670,13 @@ namespace PaviseApp
                         row.SetBounds(otherLeft, rowTop, otherWidth, Theme.S(40));
                         rowTop = row.Bottom + Theme.S(8);
                     }
-                    ArrangeRowSelect(performance, performancePriority);
                     ArrangeRowSelect(frameGeneration, frameGenerationMultiplier);
-                    int uOffset = Dpi.U(Math.Max(antiCheat.Bottom, controlFlowGuard.Bottom)) + 8;
+                    displayRow.SelectWidth = Theme.S(68);
+                    displayRow.SetBounds(otherLeft, rowTop, otherWidth, Theme.S(40));
+                    displaySettings.Bg = BoostScopeRow.Surface;
+                    displaySettings.SetBounds(displayRow.Right - Theme.S(65), displayRow.Top + Theme.S(2), Theme.S(64), Theme.S(36));
+                    displaySettings.BringToFront();
+                    int uOffset = Dpi.U(Math.Max(boostScopeRow.Bottom, displayRow.Bottom)) + 8;
                     extensionTitle.Visible = extension != null;
                     if (extension != null)
                     {
@@ -613,9 +708,11 @@ namespace PaviseApp
             }
         }
 
-        private sealed class WhitelistItem
+        internal sealed class WhitelistItem
         {
             public readonly WhitelistRuleView View;
+
+            public string Key;
 
             public string Title;
 
@@ -629,7 +726,13 @@ namespace PaviseApp
 
             public string Details;
 
+            // 自动行对应的内置保护组 id 没有对应组的行留空
+            public string GroupId;
+
             public bool Automatic;
+
+            // 平台规则等非自动行也可能有可展示的匹配说明
+            public bool DetailsAvailable;
 
             // 进程访问受限历史 点开可查看与清空
             public bool AccessHistory;
@@ -806,7 +909,6 @@ namespace PaviseApp
 
         private Label coreEditorTitle;
 
-        private Label coreEditorHelp;
 
         private Label coreEditorIsolation;
 
@@ -912,6 +1014,7 @@ namespace PaviseApp
         private Label coreTopologyCount;
 
         private Label coreIsolationHint;
+        private Label coreSharedRangeHint;
 
         private PerformanceInfoButton coreRangeInfo;
 
@@ -952,6 +1055,10 @@ namespace PaviseApp
 
         private SettingCard cardEnvironmentGameDvr;
 
+        private Toggle swEnvironmentWindowed;
+
+        private SettingCard cardEnvironmentWindowed;
+
         private GameCardDetailsButton systemEnhancementAdjust;
 
         private SystemEnhancementDialog systemEnhancementDialog;
@@ -980,7 +1087,6 @@ namespace PaviseApp
 
         private bool cfgChangeBusy;
 
-        private bool antiCheatChangeBusy;
 
         private EmptyStatePanel gameListPanel;
 
@@ -1195,7 +1301,7 @@ namespace PaviseApp
 
         private PerformanceFeatureCard cardPolicyStandbyCleaner;
 
-        private ListBox lstWhite;
+        private WhitelistList lstWhite;
 
         private EmptyStatePanel whitePanel;
 
@@ -1563,16 +1669,39 @@ namespace PaviseApp
         {
             gameMode = gm;
             elevated = isElevated;
+            InitializeConfigurationPresets();
             appIcon = (Icon)icon.Clone();
             lastAdvancedPage = LoadLastAdvancedPage();
             visualMode = gameMode.ActivePreset;
             visualEnabled = gameMode.Enabled;
-            Theme.SetMode(visualMode, false);
-            // 白标：先取一次功能开关（离线用缓存），再建界面
+            // 白标：先取一次远端配置（文案 + 功能开关，离线用缓存），再定主题和界面
             try { ClientBranding.Current.SyncFeatureConfig(); } catch { }
+            ApplyBrandAccent();
+            Theme.SetMode(visualMode, false);
             BuildUi(appIcon);
             // 白标：任务栏与窗口标题用租户品牌
             Text = ClientBranding.Current.AppName + " " + App.Version;
+        }
+
+        // 后台下发的主题色只作为默认值：用户在设置里手动选过的模式色优先
+        private static void ApplyBrandAccent()
+        {
+            try
+            {
+                ClientBranding brand = ClientBranding.Current;
+                Color brandColor;
+                if (!brand.IsCustom || !Col.TryHex(brand.AccentColor, out brandColor)) return;
+                for (int i = 0; i <= 4; i++)
+                {
+                    if (!PresetValue.IsValid(i)) continue;
+                    Color own;
+                    if (Col.TryHex(Settings.LoadStr("ModeAccent" + i, ""), out own)) continue;
+                    Theme.SetModeColorOverride((PerformancePreset)i, brandColor);
+                }
+            }
+            catch
+            {
+            }
         }
 
         [DllImport("user32.dll", SetLastError = true)]

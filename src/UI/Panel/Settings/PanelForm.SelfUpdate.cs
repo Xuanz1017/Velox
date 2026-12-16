@@ -26,11 +26,46 @@ namespace PaviseApp
         {
             if (SelfUpdateGate.IsBusy) { UpdateDialog.ActivateCurrent(); return; }
             if (UpdateDialog.IsOpen) { UpdateDialog.ActivateCurrent(); return; }
+            // 白标版：官方安装包会替换掉定制品牌，更新走服务商的下载页
+            if (ClientBranding.Current.IsCustom && !string.IsNullOrEmpty(ClientBranding.Current.InstanceKey))
+            {
+                OpenBrandUpdatePage();
+                return;
+            }
             string reason = SelfUpdateAdmissionReason();
             if (reason != null) { PaviseDialog.Warn(this, "VELOX", reason); return; }
             CancelAutoHide();
             CancelOutro();
             UpdateDialog.ShowFor(this, latestUpdate, InstallSelfUpdate);
+        }
+
+        internal void OpenBrandUpdatePage()
+        {
+            string brand = ClientBranding.Current.AppName;
+            string target = ClientBranding.Current.UpdateUrl;
+            if (string.IsNullOrEmpty(target)) target = ClientBranding.Current.WebsiteUrl;
+            if (string.IsNullOrEmpty(target))
+            {
+                PaviseDialog.Info(this, brand, PerformancePolicy.Text(
+                    "本客户端由服务商发布，更新请联系服务商获取新版本。",
+                    "This client is published by your provider. Contact them for a new build."));
+                return;
+            }
+            bool go = PaviseDialog.Confirm(this, brand + " · " + PerformancePolicy.Text("更新", "Update"),
+                PerformancePolicy.Text("将在浏览器中打开服务商提供的下载页，下载后覆盖当前程序即可，配置与游戏库会保留。",
+                    "The provider's download page will open in your browser. Installing over the current build keeps your settings."),
+                DlgKind.Info);
+            if (go) OpenExternal(target);
+        }
+
+        // 新版本弹窗里的「前往更新」：不再二次确认，直接打开下载页
+        internal bool OpenBrandUpdateUrl()
+        {
+            string target = ClientBranding.Current.UpdateUrl;
+            if (string.IsNullOrEmpty(target)) target = ClientBranding.Current.WebsiteUrl;
+            if (string.IsNullOrEmpty(target)) return false;
+            OpenExternal(target);
+            return true;
         }
 
         // 强制更新 主界面直接锁定 只保留更新窗口

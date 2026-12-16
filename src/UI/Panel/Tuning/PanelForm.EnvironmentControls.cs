@@ -31,6 +31,10 @@ namespace PaviseApp
             EnvironmentGraphicsObservation environmentGraphicsObservation = new EnvironmentGraphicsObservation();
             environmentGraphicsObservation.GlobalTimerOn = PerformancePolicy.EnvironmentPreference("AutoGlobalTimer");
             environmentGraphicsObservation.GlobalTimerOwned = GlobalTimerResTweak.OwnsState;
+            WindowedOptimization windowed = WindowedOptimization.Current;
+            environmentGraphicsObservation.WindowedReadable = windowed.TryReadState(out environmentGraphicsObservation.WindowedOn);
+            environmentGraphicsObservation.WindowedSupported = windowed.Supported;
+            environmentGraphicsObservation.WindowedOwned = windowed.HasResidue;
             environmentGraphicsObservation.Tuning = SummarizeSystemEnhancement(PerformanceTuning.ReadSystemEnhancements());
             return environmentGraphicsObservation;
         }
@@ -221,18 +225,24 @@ namespace PaviseApp
             bool restoredState = PerformancePolicy.EnvironmentPreference(key);
             if (RequireElevationFor(toggle, restoredState))
             {
-                bool setEnvironmentPreferenceSucceeded = gameMode.SetEnvironmentPreference(key, toggle.Checked);
-                if (setEnvironmentPreferenceSucceeded)
-                {
-                    environmentPreferenceOverrides[key] = toggle.Checked;
-                }
-                QueueEnvironmentObservation(true);
-                SyncEnvironmentPerformanceOptions();
-                if (!setEnvironmentPreferenceSucceeded)
+                if (!ApplyEnvironmentPerformanceOption(key, toggle.Checked))
                 {
                     PaviseDialog.Warn(this, "VELOX AUTO", Lang.T("env.performance.savefail"));
                 }
             }
+        }
+        // 环境页开关和 MCP 共用 调用方先确认管理员权限
+        private bool ApplyEnvironmentPerformanceOption(string key, bool on)
+        {
+            bool setEnvironmentPreferenceSucceeded = gameMode.SetEnvironmentPreference(key, on);
+            if (setEnvironmentPreferenceSucceeded)
+            {
+                environmentPreferenceOverrides[key] = on;
+                ObserveConfigurationPresetPreference(key);
+            }
+            QueueEnvironmentObservation(true);
+            SyncEnvironmentPerformanceOptions();
+            return setEnvironmentPreferenceSucceeded;
         }
         private static string PerformanceEnvironmentExplanation(string key, string fallback)
         {
@@ -270,8 +280,24 @@ namespace PaviseApp
         private bool SubmitSystemEnhancement(SystemEnhancementPart part, bool on,
             Action<bool, PerformanceTuning.SystemEnhancementObservation[]> completed)
         {
+            return SubmitSystemEnhancement(part, on, completed, true);
+        }
+
+        private bool SubmitSystemEnhancement(SystemEnhancementPart part, bool on,
+            Action<bool, PerformanceTuning.SystemEnhancementObservation[]> completed, bool manual)
+        {
+            bool watchExpansion = manual && on && part == SystemEnhancementPart.CpuExpanded;
+            bool previousExpansion = watchExpansion && PerformanceTuning.SystemEnhancementRequested(part);
             return PerformanceTuning.SetSystemEnhancement(part, on, delegate(bool succeeded)
             {
+                ObserveConfigurationPresetPreference(Lang.SystemEnhancementKey(part.ToString()));
+                if (part == SystemEnhancementPart.CpuExpanded || part == SystemEnhancementPart.CpuBasic)
+                {
+                    SystemEnhancementPart paired = part == SystemEnhancementPart.CpuExpanded ? SystemEnhancementPart.CpuBasic : SystemEnhancementPart.CpuExpanded;
+                    ObserveConfigurationPresetPreference(Lang.SystemEnhancementKey(paired.ToString()));
+                }
+                if (watchExpansion && !previousExpansion && configurationPresetBackend != null && PerformanceTuning.SystemEnhancementRequested(part))
+                    configurationPresetBackend.ObserveManualCpuExpansion();
                 EnvironmentTuningObservation observed = null;
                 int generation = Settings.MutationGeneration;
                 try { observed = SummarizeSystemEnhancement(PerformanceTuning.ReadSystemEnhancements()); }

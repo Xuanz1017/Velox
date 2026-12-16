@@ -4,7 +4,7 @@ namespace PaviseApp
     {
         public const string DisplayName = "VELOX AUTO";
 
-        public const string Version = "3.3.2.0";
+        public const string Version = "0.0.0.2";
 
         public const string Author = "Velox";
 
@@ -78,7 +78,7 @@ namespace PaviseApp
         {
             get
             {
-                return "https://github.com/Xuanz1017/Velox/releases";
+                return "https://velox1.cn/" + (Lang.IsChineseUi(Lang.Cur) ? "" : "en/") + "changelog/#latest";
             }
         }
 

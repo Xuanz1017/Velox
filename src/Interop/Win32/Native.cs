@@ -110,12 +110,6 @@ namespace PaviseApp
 
         public const int WM_EXITSIZEMOVE = 562;
 
-        public const uint SPI_GETUIEFFECTS = 4158u;
-
-        public const uint SPI_SETUIEFFECTS = 4159u;
-
-        public const uint SPIF_SENDCHANGE = 2u;
-
         public const uint WnodeFlagTracedGuid = 131072u;
 
         public const uint EventTraceRealTimeMode = 256u;
@@ -470,7 +464,13 @@ namespace PaviseApp
 
         public static string ImageName(IntPtr h)
         {
-            string imagePathResult = ImagePath(h);
+            string imagePath;
+            return ImageName(h, out imagePath);
+        }
+
+        internal static string ImageName(IntPtr h, out string imagePathResult)
+        {
+            imagePathResult = ImagePath(h);
             if (imagePathResult == null)
             {
                 return null;

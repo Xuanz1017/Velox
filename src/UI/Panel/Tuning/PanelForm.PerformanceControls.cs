@@ -24,6 +24,7 @@ namespace PaviseApp
             case PolicyCatalog.KeyGameControlFlowGuard:
             case "NvMaxPerf":
             case "NvShaderCache":
+            case "WindowedOptimizations":
                 return PerformanceRestartScope.ProcessRestart;
             default:
                 return PerformanceRestartScope.None;
@@ -64,7 +65,7 @@ namespace PaviseApp
                     performanceFeatureCard.RestartScope = ((performanceFeatureKeyResult == "EnvPerformanceBundleV1") ? PerformanceRestartScope.SystemRestart : PerformanceRestartFor(performanceFeatureKeyResult));
                     performanceFeatureCard.Lifetime = PerformanceLifetimeFor(performanceFeatureKeyResult);
                     performanceFeatureCard.RestartText = "";
-                    performanceFeatureCard.Title = performanceFeatureCard.Title.Replace(" · 需重启", "").Replace(" · restart required", "");
+                    performanceFeatureCard.Title = performanceFeatureCard.Title.Replace(" · 需重启", "").Replace(" · restart required", "").Replace(" · reinicialização necessária", "");
                     ConfigurePerformanceConsole(performanceFeatureCard, performanceFeatureKeyResult);
                     performanceFeatureCard.ArrangePresentation();
                 }
@@ -102,6 +103,19 @@ namespace PaviseApp
             automationSync.Add(RefreshStandbyCleanerPresentation);
         }
 
+        // 环境页按目录逐项生成适合在页面上配置的全局策略
+        // 后台治理 电源 计时器 待机清理有专用控件 逐游戏项在游戏库
+        internal static bool IsManualPolicyCard(string key)
+        {
+            if (PerformancePolicy.IsIntent(key) || PerformancePolicy.IsRetired(key)
+                || PerformancePolicy.IsGamePriorityOption(key) || key == "GmThreadBoostStrategyV1"
+                || key == "PowerPlanOn" || key == "AutoTimerTick" || key == "AutoGlobalTimer"
+                || key == PolicyCatalog.KeyStandbyCleaner || key == BoostScope.Key)
+            {
+                return false;
+            }
+            return key != PolicyCatalog.KeySuppress && key != PolicyCatalog.KeyGameScheduling && key != PolicyCatalog.KeyBoost;
+        }
         private void AddManualPolicyControl(Control parent, ref int y, PolicyItem item)
         {
             string key = item.Key;
@@ -178,6 +192,7 @@ namespace PaviseApp
             bool saveSucceeded = ((item.Key == "GmThreadBoostStrategyV1") ? ThreadBoostSelection.Save(canonicalResult) : ((item.Kind == PolicyValueKind.Bool) ? Settings.Save(item.Key, canonicalResult == "1") : Settings.SaveStr(item.Key, canonicalResult)));
             if (saveSucceeded)
             {
+                ObserveConfigurationPresetPreference(item.Key);
                 gameMode.RefreshAutomaticPreferences();
                 RefreshAutomationPage();
             }
@@ -327,9 +342,6 @@ namespace PaviseApp
             case "GmPauseUpdate":
                 card.Summary = AutoText("对局期间暂缓更新，退局恢复", "Pause updates during matches, restore on exit");
                 break;
-            case "AutoBackgroundFpsV1":
-                card.Summary = AutoText("限制合格后台渲染，不限制游戏前台", "Cap eligible background rendering, leave foreground uncapped");
-                break;
             case "NvMaxPerf":
                 card.Summary = AutoText("可在启动前预设电源偏好，退局恢复", "May preset power preferences before launch; restore after matches");
                 break;
@@ -338,6 +350,9 @@ namespace PaviseApp
                 break;
             case "GameDvrOff":
                 card.Summary = AutoText("保护期间关闭录制，关闭保护后恢复", "Disable capture while protection is on; restore when it stops");
+                break;
+            case "WindowedOptimizations":
+                card.Summary = AutoText("兼容的窗口与无边框游戏改走翻转呈现", "Flip presentation for compatible windowed and borderless games");
                 break;
             case "AutoGlobalTimer":
                 card.Summary = AutoText("系统配置退局保留；精度请求仅限对局", "Keep system configuration after matches; request timer resolution only in matches");

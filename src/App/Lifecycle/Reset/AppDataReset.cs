@@ -12,10 +12,10 @@ namespace PaviseApp
         private static readonly HashSet<string> UserFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "Velox.games.txt", "Velox.whitelist.txt", "Velox.targets.txt", "Velox.autoignore.txt", "Velox.profiles.dat", "Velox.renderer-observations.dat", "Velox.library-ignore.txn", "Velox.log", "Velox.log.old", "Velox.preview.log",
-            "crash.log", "backdrop.img", "donate.png"
+            "crash.log", "backdrop.img", "donate.png", TuningCheckpointStore.FileName
         };
 
-        private static readonly string[] AtomicFiles = new string[7] { "Velox.games.txt", "Velox.whitelist.txt", "Velox.targets.txt", "Velox.autoignore.txt", "Velox.profiles.dat", "Velox.renderer-observations.dat", "Velox.library-ignore.txn" };
+        private static readonly string[] AtomicFiles = { "Velox.games.txt", "Velox.whitelist.txt", "Velox.targets.txt", "Velox.autoignore.txt", "Velox.profiles.dat", "Velox.renderer-observations.dat", "Velox.library-ignore.txn", TuningCheckpointStore.FileName };
 
 #if PAVISE_SELFTEST
         internal static Func<ResetDataReport> ClearUserPreferencesForTest;
@@ -38,6 +38,7 @@ namespace PaviseApp
             hashSet.Add("TameOn");
             hashSet.Add("AcModeV1");
             hashSet.Add("GameDvrOff");
+            hashSet.Add(ConfigurationPresetUndoStore.Key);
             hashSet.Add("GmAutoAdd");
             hashSet.Add("GmAudioLowLatV1");
             hashSet.Add("LabAudioLowBufferV1");
@@ -48,6 +49,7 @@ namespace PaviseApp
             hashSet.Add("AppGpuAutoHandledV1");
             hashSet.Add("GmEnglishInputV1");
             hashSet.Add("GmLaptopPerfV1");
+            hashSet.Add("GameCpuPriorityClassV1");
             hashSet.Add("AutoLaptopPerformanceV1");
             hashSet.Add(LaptopPerfMode.PreferenceKey);
             hashSet.Add("AutoBackgroundCoreLayoutV1");
@@ -56,7 +58,7 @@ namespace PaviseApp
             hashSet.Add("GmAggressive");
             hashSet.Add("GmAdaptiveEscalateV1");
             hashSet.Add("BackgroundGovernanceInsaneVisible");
-            hashSet.Add(BackgroundFocusItem.SettingKey);
+            hashSet.Add(GameMode.RetiredFocusSettingKey);
             hashSet.Add("GmBackgroundInputProgramsV1");
             hashSet.Add("GmRenderLane");
             hashSet.Add("FrameCoordination");
@@ -123,11 +125,6 @@ namespace PaviseApp
                     hashSet2.Add(performanceAction.Key);
                 }
             }
-            PerformanceAction[] retired = PerformanceActionCatalog.Retired;
-            foreach (PerformanceAction performanceAction2 in retired)
-            {
-                hashSet2.Add(performanceAction2.Key);
-            }
             string[] retiredSettings = AutoCores.RetiredSettings;
             foreach (string item in retiredSettings)
             {
@@ -168,7 +165,7 @@ namespace PaviseApp
             {
                 return true;
             }
-            string[] textEntries = { "Tame_", "CoreLearn_", "WgShellAuto_", "WgShellFuse_", "PrivacySetting_", "WgShellProfileV2_", LegacyMonitoringCleanup.RetiredWorkloadVerdictPrefix };
+            string[] textEntries = { "Tame_", "CoreLearn_", "WgShellAuto_", "WgShellFuse_", "PrivacySetting_", "WgShellProfileV2_", LegacyMonitoringCleanup.RetiredWorkloadVerdictPrefix, "WlGroupOff_", BoostScope.GameChoicePrefix, "GmBoostScopeJudgmentV1_" };
             foreach (string entryText in textEntries)
             {
                 if (name.Length > entryText.Length && name.StartsWith(entryText, StringComparison.OrdinalIgnoreCase))

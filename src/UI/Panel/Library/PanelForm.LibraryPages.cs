@@ -122,7 +122,7 @@ namespace PaviseApp
             try
             {
                 GameProfile gameProfile = FindLibraryProfile(id);
-                if (gameProfile != null && !gameMode.SetProfileFullscreenOptimizations(id, !gameProfile.DisableFullscreenOptimizations) && !gameMode.ProfileStoreSaveFailed)
+                if (gameProfile != null && ApplyGameSetting(id, PolicyCatalog.KeyGameFullscreenOptimizations, gameProfile.DisableFullscreenOptimizations ? "0" : "1") != null && !gameMode.ProfileStoreSaveFailed)
                 {
                     PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.fso"), Lang.T("lib.fso.failed"));
                 }
@@ -143,6 +143,13 @@ namespace PaviseApp
             GameProfile profile = FindLibraryProfile(item.Profile.Id);
             if (profile == null) return;
             bool enabled = !FrameGenerationService.IsEnabled(profile);
+            // 系统不支持时只能关 不能开
+            if (enabled && !FrameGenerationService.OsSupported)
+            {
+                RefreshGames();
+                SelectProfile(profile.Id);
+                return;
+            }
             if (enabled)
             {
                 int multiplier = FrameGenerationService.MultiplierFor(profile);
@@ -165,31 +172,65 @@ namespace PaviseApp
                 "lib.framegen", "lib.framegen.save.failed");
         }
 
-        private static string[] GameCpuPriorityLabels()
+        private static string[] BoostScopeLabels()
         {
-            return new[] { Lang.T("lib.priority.cpu.high"), Lang.T("lib.priority.cpu.realtime") };
+            return new[] { Lang.T("boostscope.threads"), Lang.T("boostscope.process") };
         }
 
-        private static int GameCpuPriorityIndex(PolicySnapshot policy)
+        private static int BoostScopeIndex(GameProfile profile)
         {
-            return policy.GameCpuPriorityClass == Native.REALTIME_PRIORITY_CLASS ? 1 : 0;
+            return Math.Max(0, Array.IndexOf(BoostScope.Choices, BoostScope.Normalize(BoostScope.Choice(profile))));
         }
 
-        private void SetGameCpuPriority(string profileId, int index)
+        // 提优范围逐游戏保存 存成显式值 不跟随全局 下一局生效
+        private void SetGameBoostScope(string profileId, int index)
         {
-            SaveGameSetting(profileId, PolicyCatalog.KeyGameCpuPriorityClass, index == 1 ? "realtime" : "high",
-                "lib.priority.cpu.class", "lib.family.save.failed");
+            if (index < 0 || index >= BoostScope.Choices.Length) return;
+            SaveGameSetting(profileId, BoostScope.Key, BoostScope.Choices[index], "boostscope.title", "lib.family.save.failed");
         }
 
         private void SaveGameSetting(string profileId, string key, string value, string titleKey, string failureKey)
         {
-            if (!gameMode.SetProfileOverride(profileId, key, value))
+            if (ApplyGameSetting(profileId, key, value) != null)
             {
                 if (!gameMode.ProfileStoreSaveFailed)
                     PaviseDialog.Warn(LibraryDialogOwner, Lang.T(titleKey), Lang.T(failureKey));
             }
             RefreshGames();
             SelectProfile(profileId);
+        }
+
+        // 逐游戏设置的保存 卡片深度调优和 MCP 共用 不弹窗 失败时返回文案键 界面刷新由调用方负责
+        internal string ApplyGameSetting(string profileId, string key, string value, string expectedExecutablePath = null)
+        {
+            bool saved;
+            if (key == PolicyCatalog.KeySuppressFamily)
+            {
+                bool on = PolicyCatalog.Canonical(key, value) == "1";
+                string blocked = on ? FamilySuppressionBlock(FindLibraryProfile(profileId)) : null;
+                if (blocked != null) return blocked;
+                saved = gameMode.SetProfileFamilySuppression(profileId, on, expectedExecutablePath);
+                GameProfile current = saved || expectedExecutablePath == null ? null : FindLibraryProfile(profileId);
+                if (current != null && !GameMode.SameLibraryPath(current.ExecutablePath, expectedExecutablePath)) return "lib.family.changed";
+            }
+            else if (key == BoostScope.Key)
+            {
+                // 提优范围的逐游戏选择存在软件设置里 不写游戏库文件
+                saved = gameMode.SetGameBoostScope(profileId, value);
+            }
+            else
+            {
+                saved = gameMode.SetProfileOverride(profileId, key, value);
+            }
+            if (key == PolicyCatalog.KeyBoost || key == ThreadBoostSelection.Key)
+                RecordSchedulingSave(profileId, key, saved ? null : "lib.family.save.failed");
+            return saved ? null : "lib.family.save.failed";
+        }
+
+        // 压制家族进程要等这款游戏观测到渲染后才能开启
+        private string FamilySuppressionBlock(GameProfile profile)
+        {
+            return profile != null && !gameMode.HasRendererObservation(profile) ? "lib.family.gated.body" : null;
         }
 
         internal static string FrameGenerationTitle() { return Lang.T("lib.framegen") + " · " + Lang.T("lib.framegen.experimental"); }
@@ -216,7 +257,7 @@ namespace PaviseApp
             cfgChangeBusy = true;
             try
             {
-                if (!gameMode.SetProfileOverride(id, PolicyCatalog.KeyGameControlFlowGuard, disable ? "1" : "0") && !gameMode.ProfileStoreSaveFailed)
+                if (ApplyGameSetting(id, PolicyCatalog.KeyGameControlFlowGuard, disable ? "1" : "0") != null && !gameMode.ProfileStoreSaveFailed)
                 {
                     PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.cfg"), Lang.T("lib.cfg.failed"));
                 }
@@ -224,43 +265,6 @@ namespace PaviseApp
             finally
             {
                 cfgChangeBusy = false;
-                if (!base.IsDisposed && !base.Disposing)
-                {
-                    RefreshGames();
-                    SelectProfile(id);
-                }
-            }
-        }
-        // 开启前确认风险 关闭直接保存 对局中改动由反作弊引擎立即撤销并按回执恢复
-        private void ToggleGameAntiCheatSuppression(GameLibraryItem item)
-        {
-            if (antiCheatChangeBusy || item == null || item.Profile == null)
-            {
-                return;
-            }
-            string id = item.Profile.Id;
-            GameProfile current = FindLibraryProfile(id);
-            if (current == null)
-            {
-                RefreshGames();
-                return;
-            }
-            bool enable = !AntiCheatSuppressionPolicy.Enabled(current);
-            if (enable && !PaviseDialog.Confirm(LibraryDialogOwner, Lang.T("lib.ace"), Lang.T("lib.ace.confirm"), DlgKind.Warn))
-            {
-                return;
-            }
-            antiCheatChangeBusy = true;
-            try
-            {
-                if (!gameMode.SetProfileOverride(id, AntiCheatSuppressionPolicy.Key, enable ? AntiCheatSuppressionPolicy.On : AntiCheatSuppressionPolicy.Off) && !gameMode.ProfileStoreSaveFailed)
-                {
-                    PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.ace"), Lang.T("lib.ace.failed"));
-                }
-            }
-            finally
-            {
-                antiCheatChangeBusy = false;
                 if (!base.IsDisposed && !base.Disposing)
                 {
                     RefreshGames();
@@ -289,8 +293,7 @@ namespace PaviseApp
                 GameProfile profile = FindLibraryProfile(id);
                 if (profile == null) return;
                 bool enable = !current(PolicyResolver.For(profile));
-                bool saved = gameMode.SetProfileOverride(id, key, enable ? onValue : offValue);
-                RecordSchedulingSave(id, key, saved ? null : "lib.family.save.failed");
+                bool saved = ApplyGameSetting(id, key, enable ? onValue : offValue) == null;
                 if (!saved && !gameMode.ProfileStoreSaveFailed)
                     PaviseDialog.Warn(LibraryDialogOwner, title, Lang.T("lib.family.save.failed"));
             }
@@ -343,7 +346,7 @@ namespace PaviseApp
                         return;
                     }
                 }
-                if (!gameMode.SetProfileOverride(id, PolicyCatalog.KeyGameLowLatency, enable ? "1" : "0") && !gameMode.ProfileStoreSaveFailed)
+                if (ApplyGameSetting(id, PolicyCatalog.KeyGameLowLatency, enable ? "1" : "0") != null && !gameMode.ProfileStoreSaveFailed)
                 {
                     PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.lowlatency"), Lang.T("lib.family.save.failed"));
                 }
@@ -415,7 +418,7 @@ namespace PaviseApp
                         return;
                     }
                 }
-                if (!gameMode.SetProfileOverride(id, "GameNvRebarV1", value) && !gameMode.ProfileStoreSaveFailed)
+                if (ApplyGameSetting(id, PolicyCatalog.KeyGameRebar, value) != null && !gameMode.ProfileStoreSaveFailed)
                 {
                     PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.rebar"), Lang.T("lib.family.save.failed"));
                 }
@@ -447,9 +450,10 @@ namespace PaviseApp
                 }
                 bool familyProtected = !gameProfile.SuppressFamilyBackground;
                 string executablePath = gameProfile.ExecutablePath;
-                if (familyProtected && !gameMode.HasRendererObservation(gameProfile))
+                string blocked = familyProtected ? FamilySuppressionBlock(gameProfile) : null;
+                if (blocked != null)
                 {
-                    PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.family.suppress"), Lang.T("lib.family.gated.body"));
+                    PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.family.suppress"), Lang.T(blocked));
                     return;
                 }
                 if (familyProtected)
@@ -472,9 +476,10 @@ namespace PaviseApp
                         return;
                     }
                 }
-                if (!gameMode.SetProfileFamilySuppression(id, familyProtected, executablePath) && !gameMode.ProfileStoreSaveFailed)
+                string failure = ApplyGameSetting(id, PolicyCatalog.KeySuppressFamily, familyProtected ? "1" : "0", executablePath);
+                if (failure != null && (failure != "lib.family.save.failed" || !gameMode.ProfileStoreSaveFailed))
                 {
-                    PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.family.suppress"), Lang.T("lib.family.save.failed"));
+                    PaviseDialog.Warn(LibraryDialogOwner, Lang.T("lib.family.suppress"), Lang.T(failure));
                 }
             }
             finally
@@ -582,7 +587,8 @@ namespace PaviseApp
             ToolStripMenuItem frameGeneration = new ToolStripMenuItem(FrameGenerationTitle());
             frameGeneration.Name = "libraryFrameGenerationMenu";
             frameGeneration.Checked = frameGenerationEnabled;
-            frameGeneration.ToolTipText = Lang.T("lib.framegen.tip");
+            frameGeneration.ToolTipText = FrameGenerationService.OsSupported ? Lang.T("lib.framegen.tip") : Lang.T("lib.framegen.os");
+            frameGeneration.Enabled = FrameGenerationService.OsSupported || frameGenerationEnabled;
             frameGeneration.AccessibleDescription = frameGeneration.ToolTipText;
             string frameBadge = frameGenerationEnabled ? AutoText("已启用", "Enabled") : null;
             if (frameGenerationEnabled) frameGeneration.Tag = new MenuBadge(frameBadge, true);
@@ -591,12 +597,7 @@ namespace PaviseApp
             var multiplierMenu = GameSettingMenu(contextMenuStrip2, "libraryFrameGenerationMultiplierMenu", Lang.T("lib.framegen.multiplier"),
                 new[] { "2×", "3×" }, new[] { "libraryFrameGeneration2x", "libraryFrameGeneration3x" }, FrameGenerationService.MultiplierFor(selected.Profile) - 2,
                 index => invoke(() => SetGameFrameGenerationMultiplier(id, index + 2)));
-            var priorityMenu = GameSettingMenu(contextMenuStrip2, "libraryPerformancePriorityMenu", Lang.T("lib.priority.cpu.class"),
-                GameCpuPriorityLabels(), new[] { "libraryPerformanceHigh", "libraryPerformanceRealtime" }, GameCpuPriorityIndex(PolicyResolver.For(selected.Profile)),
-                index => invoke(() => SetGameCpuPriority(id, index)));
-            priorityMenu.ToolTipText = Lang.T("gm.scheduling.resources.detail");
-            int labelWidth = Math.Max(TextRenderer.MeasureText(multiplierMenu.Text, contextMenuStrip2.Font).Width,
-                TextRenderer.MeasureText(priorityMenu.Text, contextMenuStrip2.Font).Width);
+            int labelWidth = TextRenderer.MeasureText(multiplierMenu.Text, contextMenuStrip2.Font).Width;
             int scaledDimension = Math.Max(Theme.S(230), Theme.S(54) + labelWidth);
             if (frameGenerationEnabled)
                 scaledDimension = Math.Max(scaledDimension, Theme.S(54) + TextRenderer.MeasureText(
@@ -637,11 +638,17 @@ namespace PaviseApp
                 string promptResult = PaviseDialog.Prompt(this, Lang.T("lib.rename"), Lang.F("lib.rename.sub", gameProfile.Name), gameProfile.Name);
                 if (!string.IsNullOrEmpty(promptResult) && promptResult != gameProfile.Name)
                 {
-                    gameMode.RenameProfile(keepId, promptResult);
-                    RefreshGames();
+                    ApplyRenameGame(keepId, promptResult);
                     SelectProfile(keepId);
                 }
             }
+        }
+        // 重命名 卡片菜单和 MCP 共用
+        internal bool ApplyRenameGame(string profileId, string name)
+        {
+            bool renamed = gameMode.RenameProfile(profileId, name);
+            RefreshGames();
+            return renamed;
         }
         private void SelectProfile(string profileId)
         {
@@ -702,7 +709,7 @@ namespace PaviseApp
                 return;
             }
             List<string> list = new List<string>();
-            string error = null;
+            var hits = new List<ScanHit>();
             foreach (string filePath in files)
             {
                 if (!string.IsNullOrEmpty(filePath))
@@ -711,15 +718,25 @@ namespace PaviseApp
                     {
                         list.Add(filePath);
                     }
-                    else if (!gameMode.AddGameFile(filePath, out error) && error != Lang.T("t.gamemodelibrary.1"))
+                    else
                     {
-                        break;
+                        // 拖进来的文件和添加窗口一样处理 同一个游戏会问用户
+                        string executablePath, resolveError;
+                        if (!GameExecutableResolver.TryResolve(filePath, out executablePath, out resolveError))
+                        {
+                            PaviseDialog.Warn(this, "VELOX AUTO", resolveError);
+                            break;
+                        }
+                        if (gameMode.GetProfiles().Exists(p => GameMode.SameLibraryPath(p.ExecutablePath, executablePath))) continue;
+                        hits.Add(new ScanHit { Exe = executablePath });
                     }
                 }
             }
-            if (!string.IsNullOrEmpty(error) && error != Lang.T("t.gamemodelibrary.1"))
+            if (hits.Count > 0)
             {
-                PaviseDialog.Warn(this, "VELOX AUTO", error);
+                string error;
+                int added = AddGamesResolvingFamilies(hits, out error);
+                if (added == 0 && !string.IsNullOrEmpty(error) && !gameMode.ProfileStoreSaveFailed) PaviseDialog.Warn(this, "VELOX AUTO", error);
             }
             RefreshGames();
             if (list.Count > 0)
@@ -998,8 +1015,7 @@ namespace PaviseApp
             };
             swAutoAdd.Click += delegate
             {
-                gameMode.AutoAddFullscreen = !gameMode.AutoAddFullscreen;
-                swAutoAdd.Checked = gameMode.AutoAddFullscreen;
+                ApplyAutoAdd(!gameMode.AutoAddFullscreen);
             };
             libraryAutoSettings = new SettingsButton(Lang.T("v15.library.autoadd.settings"), Lang.T("autoignore.title"))
             {
@@ -1051,6 +1067,12 @@ namespace PaviseApp
             }
             LayoutLibraryViewport();
         }
+        // 自动入库开关 游戏库页和 MCP 共用
+        internal void ApplyAutoAdd(bool on)
+        {
+            gameMode.AutoAddFullscreen = on;
+            if (swAutoAdd != null && !swAutoAdd.IsDisposed) swAutoAdd.Checked = gameMode.AutoAddFullscreen;
+        }
         private void ApplyLibraryFilter()
         {
             if (lstGames != null)
@@ -1091,33 +1113,41 @@ namespace PaviseApp
             {
                 if (openFileDialog2.ShowDialog(this) == DialogResult.OK)
                 {
-                    string error;
-                    if (!GameCoverStore.TrySet(gameProfile, openFileDialog2.FileName, out error))
+                    string error = ApplyLibraryCover(id, openFileDialog2.FileName);
+                    if (error != null)
                     {
                         PaviseDialog.Warn(this, "VELOX AUTO", error);
-                    }
-                    else
-                    {
-                        lstGames.RefreshRows();
                     }
                 }
             }
         }
         private void ResetLibraryCover(string id)
         {
-            GameProfile gameProfile = FindLibraryProfile(id);
-            if (gameProfile != null)
+            string error = ApplyLibraryCover(id, null);
+            if (error != null)
             {
-                string error;
-                if (!GameCoverStore.TryReset(gameProfile, out error))
-                {
-                    PaviseDialog.Warn(this, "VELOX AUTO", error);
-                }
-                else
-                {
-                    lstGames.RefreshRows();
-                }
+                PaviseDialog.Warn(this, "VELOX AUTO", error);
             }
+        }
+        // 换封面和恢复默认封面 卡片菜单和 MCP 共用 图片路径为空时恢复默认 失败返回原因
+        internal string ApplyLibraryCover(string id, string imagePath)
+        {
+            GameProfile gameProfile = FindLibraryProfile(id);
+            if (gameProfile == null)
+            {
+                return null;
+            }
+            string error;
+            bool saved = imagePath == null ? GameCoverStore.TryReset(gameProfile, out error) : GameCoverStore.TrySet(gameProfile, imagePath, out error);
+            if (!saved)
+            {
+                return error ?? "";
+            }
+            if (lstGames != null && !lstGames.IsDisposed)
+            {
+                lstGames.RefreshRows();
+            }
+            return null;
         }
         private void BuildWhitelistPage()
         {
@@ -1194,7 +1224,7 @@ namespace PaviseApp
             {
                 PickRunningForWhitelist();
             };
-            whiteAddMenuButton = new PillButton("\u25be")
+            whiteAddMenuButton = new PillButton(Lang.T("white.add.menu") + " \u25be")
             {
                 Name = "WhitelistAddMenu",
                 AccessibleName = Lang.T("white.add.more"),
@@ -1211,9 +1241,10 @@ namespace PaviseApp
             AddWhitelistMenuItem(whiteAddMenu, "whitelistBrowse", Lang.T("white.action.exe"), BrowseForWhitelist);
             whiteActionsMenu = CreateWhitelistMenu(whiteMoreButton);
             btnRestorePlatformProtection = AddWhitelistMenuItem(whiteActionsMenu, "restorePlatformProtection", Lang.T("white.platform.restore"),
-                delegate { RunWhitelistOp(() => (!gameMode.RestorePlatformProtection()) ? gameMode.WhitelistLastError : null); });
+                delegate { RunWhitelistOp(ApplyPlatformProtectionRestore); });
             btnRestorePlatformProtection.AccessibleDescription = Lang.T("white.platform.hint");
             AddWhitelistMenuItem(whiteActionsMenu, "whitelistRestorePreset", Lang.T("white.action.reset"), RestoreWhitelistPreset);
+            AddWhitelistMenuItem(whiteActionsMenu, "whitelistResetExemptions", Lang.T("white.exempt.reset"), ResetBuiltinExemptions);
             whitePanel = new EmptyStatePanel
             {
                 Name = "WhitelistSurface",
@@ -1226,51 +1257,29 @@ namespace PaviseApp
             };
             whitePanel.EmptyTitle = AutoText("没有匹配的应用", "No matching apps");
             whitePanel.EmptyDetail = AutoText("调整筛选，或添加需要保护的程序。", "Change the filter or add an app to protect.");
-            lstWhite = new TechListBox
+            WhitelistRow.RuleIcon = delegate(WhitelistItem item) { return WhitelistIcon(item.View.Rule); };
+            lstWhite = new WhitelistList
             {
                 Name = "WhitelistRules",
                 Dock = DockStyle.Fill
             };
-            Theme.StyleList(lstWhite, false);
             lstWhite.AccessibleName = Lang.T("nav.white");
-            lstWhite.ItemHeight = Math.Min(255, Theme.S(56));
-            lstWhite.DrawItem += DrawWhitelistItem;
-            lstWhite.SelectedIndexChanged += delegate
+            Native.Dark(lstWhite);
+            lstWhite.SelectionChanged += delegate
             {
                 SyncWhitelistRemoveAction();
             };
-            lstWhite.KeyDown += delegate(object sender, KeyEventArgs e)
+            lstWhite.DetailsRequested += delegate
             {
-                if (e.KeyCode == Keys.Delete && e.Modifiers == Keys.None)
-                {
-                    e.Handled = true;
-                    e.SuppressKeyPress = true;
-                    RemoveSelectedWhitelist();
-                }
-                else if (e.KeyCode == Keys.Return && ShowSelectedAutomaticExemption())
-                {
-                    e.Handled = true;
-                    e.SuppressKeyPress = true;
-                }
+                ShowSelectedAutomaticExemption();
             };
-            lstWhite.MouseClick += delegate(object sender, MouseEventArgs e)
+            lstWhite.DeleteRequested += delegate
             {
-                if (e.Button == MouseButtons.Left)
-                {
-                    int selectedIndexValue = lstWhite.IndexFromPoint(e.Location);
-                    if (selectedIndexValue >= 0)
-                    {
-                        lstWhite.SelectedIndex = selectedIndexValue;
-                        ShowSelectedAutomaticExemption();
-                    }
-                }
+                BeginInvoke(new MethodInvoker(RemoveSelectedWhitelist));
             };
-            lstWhite.MouseDown += delegate(object sender, MouseEventArgs e)
+            lstWhite.ToggleRequested += delegate(object sender, EventArgs e)
             {
-                if (e.Button == MouseButtons.Right)
-                {
-                    lstWhite.SelectedIndex = lstWhite.IndexFromPoint(e.Location);
-                }
+                ToggleBuiltinExemption((WhitelistRow)sender);
             };
             whiteMenu = new ContextMenuStrip
             {
@@ -1319,7 +1328,6 @@ namespace PaviseApp
             whiteContent.Controls.AddRange(new Control[] { whiteSearchPanel, whiteFilters, whiteMoreButton,
                 whitePanel, whiteCount, lblWhiteHint, btnRemoveWhitelist });
             pageWhitelist.Controls.AddRange(new Control[] { processRulesTabs, whitePick, whiteAddMenuButton, whiteContent });
-            BuildFocusSuppressionSection();
             pageWhitelist.SizeChanged += delegate
             {
                 LayoutWhitelistViewport();

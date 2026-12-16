@@ -215,32 +215,32 @@ namespace PaviseApp
             backgroundCoreProtectionEpoch = FamilyPolicyEpoch;
             SyncCoreBackgroundImpl(protectedPids, foreground);
         }
+        private ulong CoreBackgroundAllowed()
+        {
+            return CpuTopology.BackgroundAllowedMask() & CoreIsolationBackgroundAllowed();
+        }
+        private ulong CoreIsolationBackgroundAllowed()
+        {
+            ulong isolation = CoreIsolationClient.ActiveMask;
+            if (isolation == 0) return CpuTopology.AllMask;
+            AutoCorePlan plan = corePlan;
+            ulong allocated = plan == null ? 0 : AutoCores.WholeCores(plan.Allocated, corePhysical);
+            return allMask & ~(isolation | allocated);
+        }
         private ulong CoreBackgroundTarget()
         {
-            ulong manual = ManualCoreBackgroundTarget();
             ulong reserved = GameBackgroundReservedCores();
-            // 后台治理各档都不挪核 只有用户手动开的核心隔离和给游戏预留的核心会改后台范围
-            if (manual == 0 && reserved == 0) return 0;
-            ulong allowed = CpuTopology.BackgroundAllowedMask();
-            if (manual != 0) allowed &= manual;
-            return allowed & ~reserved;
+            // 独立避让由核心隔离或已生效的渲染预留触发
+            if (reserved == 0 && (!ManualCoreBackgroundIsolationActive()
+                || AutoCores.CountBits(CoreIsolationBackgroundAllowed()) < 2)) return 0;
+            return SuppressionAffinityPolicy.SafeBackgroundCores(CoreBackgroundAllowed(), GameBackgroundScope(),
+                reserved, CpuTopology.PhysicalCoreMasks());
         }
-        private ulong ManualCoreBackgroundTarget()
+        private bool ManualCoreBackgroundIsolationActive()
         {
-            if (coreManual == null || stopping || !coreEngaged || coreObservationOnly || corePlan == null || !corePlan.Available || CorePending)
-            {
-                return 0uL;
-            }
-            if (!coreManual.Isolation || CoreIsolationClient.State != "schedule.isolation.active" || CoreIsolationClient.ActiveMask != corePlan.Exclusive)
-            {
-                return 0uL;
-            }
-            ulong combinedMask = allMask & ~corePlan.Exclusive & ~AutoCores.WholeCores(corePlan.Allocated, corePhysical);
-            if (AutoCores.CountBits(combinedMask) < 2)
-            {
-                return 0uL;
-            }
-            return combinedMask;
+            return coreManual != null && !stopping && coreEngaged && !coreObservationOnly && corePlan != null
+                && corePlan.Available && !CorePending && coreManual.Isolation
+                && CoreIsolationClient.State == "schedule.isolation.active" && CoreIsolationClient.ActiveMask == corePlan.Exclusive;
         }
         private void SyncCoreBackgroundImpl(HashSet<int> protectedPids, int foreground)
         {
@@ -251,6 +251,7 @@ namespace PaviseApp
                 return;
             }
             ulong reserved = GameBackgroundReservedCores();
+            ulong gameScope = GameBackgroundScope();
             ulong backgroundMask = CoreBackgroundTarget();
             if (backgroundMask == 0)
             {
@@ -260,12 +261,16 @@ namespace PaviseApp
             core.EnforceBackgroundAffinity = true;
             var squeeze = new List<Tuple<int, long, string>>();
             var exempt = new HashSet<int>();
+            ProcessSnapshot snapshot = latestProcessSnapshot;
             foreach (int item in core.PidsWith(SuppressReason.Background))
             {
                 long creation = core.CreationOf(item);
                 string processName = core.NameOf(item);
                 if (creation <= 0 || string.IsNullOrEmpty(processName) || TryProtectHardwareControlBackground(item, creation, processName)) continue;
-                if (item == foreground || item == coreWatchPid || protectedPids.Contains(item) || WeGameRuntimeProtection.IsProtectedRuntimeName(processName) || PeripheralCatalog.IsInputAudioLike(processName))
+                ProcEntry observed = snapshot == null ? null : snapshot.Find(item);
+                string path = observed != null && observed.Creation == creation ? observed.Path : null;
+                if (item == foreground || item == coreWatchPid || protectedPids.Contains(item) || WeGameRuntimeProtection.IsProtectedRuntimeName(processName)
+                    || PeripheralCatalog.IsInputChainProcess(processName, path))
                     exempt.Add(item);
                 squeeze.Add(Tuple.Create(item, creation, processName));
             }
@@ -274,7 +279,7 @@ namespace PaviseApp
                 core.PrepareSqueezes(squeeze.FindAll(item => !exempt.Contains(item.Item1)).ConvertAll(item => item.Item1), backgroundMask);
                 foreach (Tuple<int, long, string> item in squeeze)
                 {
-                    if (GameBackgroundReservedCores() != reserved) break;
+                    if (GameBackgroundScope() != gameScope || GameBackgroundReservedCores() != reserved) break;
                     bool changed;
                     core.SetSqueeze(item.Item1, item.Item2, item.Item3, exempt.Contains(item.Item1) ? 0uL : backgroundMask, SuppressReason.Background, out changed);
                 }
@@ -393,8 +398,7 @@ namespace PaviseApp
                     Logger.Info(BoostIdleLine(pass.RendererName, pid, Native.PowerThrottlingSupported ? EcoStateText(h) : ""));
                     return;
                 }
-                string cpuPriority = pass.CpuBoost ? Lang.T(pass.VerifiedCpuPriority == Native.REALTIME_PRIORITY_CLASS
-                    ? "log.gamemodeboost.realtime" : "log.gamemodeboost.28") : "";
+                string cpuPriority = pass.CpuBoost ? Lang.T("log.gamemodeboost.28") : "";
                 Logger.Success(() => BoostSuccessLine(pass.RendererName, pid, cpuPriority, placementText, placementVerified, (pass.IoBoost ? Lang.T("log.gamemodeboost.30") : "") + ((gpuOk && pass.GpuBoost) ? Lang.T("log.gamemodeboost.31") : "") + ((!Native.PowerThrottlingSupported) ? "" : (ecoCleared ? Lang.T("t.gamemodeboost.32") : EcoStateText(h)))));
             }
         }

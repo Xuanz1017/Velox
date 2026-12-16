@@ -9,82 +9,7 @@ namespace PaviseApp
     internal partial class GameMode
     {
         private BoostPass priorityFailureOwner, threadBoostFailureOwner;
-        private BoostPass realtimePriorityOwner;
         private string priorityFailureKey;
-        private int focusRendererPid;
-        private long focusRendererCreation;
-
-        private bool PrepareFocusedBackground(ProcEntry process)
-        {
-            Snap snapshot;
-            lock (sync)
-            {
-                if (activeDetection != null && activeDetection.RendererCandidateSelected
-                    && activeDetection.RendererPid == process.Pid && activeDetection.RendererCreation == process.Creation)
-                {
-                    focusRendererPid = process.Pid;
-                    focusRendererCreation = process.Creation;
-                }
-                if (!gameBoost.TryGetValue(process.Pid, out snapshot) || snapshot.Creation != process.Creation
-                    || snapshot.ResourcesYielded) return true;
-            }
-            if (!RunBoostRecovery(process.Pid, snapshot.Creation, "focus-resources",
-                () => RestoreBoostProcess(process.Pid, snapshot, true))) return false;
-            lock (sync)
-            {
-                Snap current;
-                if (!gameBoost.TryGetValue(process.Pid, out current) || current.Creation != snapshot.Creation) return false;
-                current.ResourcesYielded = true;
-                gameBoost[process.Pid] = current;
-                boostResourceSelections.Remove(process.Pid);
-                boostStateVerified.Remove(process.Pid);
-                gameBoostNextAudit.Remove(process.Pid);
-            }
-            return true;
-        }
-
-        private void SyncFocusResourceOwnership(BoostPass pass)
-        {
-            int pid = pass.RendererPid;
-            long creation = pass.RendererCreation;
-            if (pid <= 0 || creation <= 0) return;
-            string path;
-            bool transferring, yielded;
-            lock (sync)
-            {
-                Snap snapshot;
-                transferring = focusRendererPid == pid && focusRendererCreation == creation;
-                yielded = gameBoost.TryGetValue(pid, out snapshot) && snapshot.Creation == creation && snapshot.ResourcesYielded;
-                path = activeDetection != null && activeDetection.RendererPid == pid && activeDetection.RendererCreation == creation
-                    ? activeDetection.RendererPath : null;
-            }
-            bool focused = core.FocusedBackgroundOwnsResources(pid, creation, pass.RendererName, path);
-            if (!transferring && !yielded && !focused) return;
-            pass.FocusOwnsResources = focused || core.BackgroundResourcesPending(pid, creation)
-                || transferring && core.FocusTargetSelected(pid, pass.RendererName, path);
-            if (pass.FocusOwnsResources)
-            {
-                pass.CpuBoost = pass.IoBoost = pass.GpuBoost = pass.QosBoost = false;
-                return;
-            }
-            lock (sync)
-            {
-                Snap snapshot;
-                if (gameBoost.TryGetValue(pid, out snapshot) && snapshot.Creation == creation && snapshot.ResourcesYielded)
-                {
-                    snapshot.ResourcesYielded = false;
-                    gameBoost[pid] = snapshot;
-                    gameBoostNextAudit.Remove(pid);
-                }
-                if (focusRendererPid == pid && focusRendererCreation == creation)
-                {
-                    focusRendererPid = 0;
-                    focusRendererCreation = 0;
-                    gameBoostNextAudit.Remove(pid);
-                    boostStateVerified.Remove(pid);
-                }
-            }
-        }
 
         private void PublishPriorityFailure(BoostPass pass)
         {
@@ -92,26 +17,6 @@ namespace PaviseApp
             {
                 priorityFailureKey = pass.PriorityFailureKey;
                 priorityFailureOwner = priorityFailureKey == null ? null : pass;
-            }
-        }
-
-        internal string GetRealtimePriorityStatusKey(string profileId)
-        {
-            lock (sync)
-            {
-                if (!active || !enabled || stopping || panicReq || gameGoneSinceTicks != 0 || activeDetection == null
-                    || !activeDetection.RendererCandidateSelected || activeDetection.RendererSafetyOnly || activeDetection.RequiresGpuConfirm
-                    || activeDetection.Profile == null || !string.Equals(activeDetection.Profile.Id, profileId, StringComparison.OrdinalIgnoreCase)
-                    || coreSessionPolicy == null || criticalPreferenceSerial != gameSessionStarts
-                    || !string.Equals(coreSessionPolicy.ProfileId, profileId, StringComparison.OrdinalIgnoreCase)
-                    || !coreSessionPolicy.BoostGame || coreSessionPolicy.GameCpuPriorityClass != Native.REALTIME_PRIORITY_CLASS) return null;
-
-                if (!PriorityFailureMatchesLocked(realtimePriorityOwner, profileId)) return "lib.runtime.realtime.pending";
-                if (!realtimePriorityOwner.CpuBoost) return null;
-                if (realtimePriorityOwner.VerifiedCpuPriority == Native.REALTIME_PRIORITY_CLASS) return "lib.runtime.realtime.verified";
-                if (realtimePriorityOwner.WriteDenied || realtimePriorityOwner.CpuPriorityError == 5) return "lib.runtime.realtime.denied";
-                if (realtimePriorityOwner.CpuPriorityError == 1314) return "lib.runtime.realtime.privilege";
-                return "lib.runtime.realtime.pending";
             }
         }
 
@@ -155,8 +60,6 @@ namespace PaviseApp
             {
                 threadBoostFailureOwner = boostPass.ThreadBoostStopped ? boostPass : null;
                 if (!boostPass.CpuBoost) priorityFailureOwner = null;
-                if (boostPass.PriorityTarget == Native.REALTIME_PRIORITY_CLASS && (!boostPass.CpuBoost || !all.ByPid.ContainsKey(boostPass.RendererPid)))
-                    realtimePriorityOwner = boostPass;
             }
             if (boostPass.Exclusive)
             {
@@ -181,7 +84,6 @@ namespace PaviseApp
         }
         private void BoostEntry(ProcEntry procEntry, BoostPass boostPass, HashSet<int> live)
         {
-            bool realtimeAudit = false;
             try
             {
                 int pid = procEntry.Pid;
@@ -189,14 +91,16 @@ namespace PaviseApp
                 bool known;
                 bool needTweak;
                 bool needPlacement;
-                if (boostPass.RendererPid <= 0 || pid != boostPass.RendererPid || !ComputeAuditDue(pid, boostPass, out known, out needTweak, out needPlacement))
+                if (boostPass.RendererPid <= 0 || pid != boostPass.RendererPid)
+                {
+                    return;
+                }
+                // 两次完整核对之间每 3 秒只读一次优先级类 被游戏或反作弊改回才提前做完整核对
+                if (!ComputeAuditDue(pid, boostPass, out known, out needTweak, out needPlacement) && !PriorityDrifted(pid, boostPass))
                 {
                     return;
                 }
                 boostPass.PriorityFailureKey = null;
-                realtimeAudit = boostPass.CpuBoost && boostPass.PriorityTarget == Native.REALTIME_PRIORITY_CLASS;
-                boostPass.VerifiedCpuPriority = 0;
-                boostPass.CpuPriorityError = 0;
                 IntPtr intPtr = OpenBoostHandle(procEntry, boostPass);
                 if (intPtr == IntPtr.Zero)
                 {
@@ -235,11 +139,38 @@ namespace PaviseApp
                 // 单个动作失败不打断本轮 重复异常由日志限频
                 Logger.RepeatedInfo("game-boost-pass", Logger.Format("游戏提优本轮未完成： {0} {1}", "Game boost pass did not complete: {0} {1}", error.GetType().Name, error.Message));
             }
-            finally
-            {
-                if (realtimeAudit) lock (sync) realtimePriorityOwner = boostPass;
-            }
         }
+        // 只读不写 句柄只要查询权限 进程身份对不上 读不到或游戏已是目标档位都不触发
+        private bool PriorityDrifted(int pid, BoostPass pass)
+        {
+            if (!pass.CpuBoost || pass.WriteDenied || pass.RendererCreation <= 0) return false;
+            long now = DateTime.UtcNow.Ticks;
+            lock (sync)
+            {
+                if (!boostStateVerified.Contains(pid) || !priorityWatch.TryBegin(pid, pass.RendererCreation, now)) return false;
+            }
+            IntPtr handle = Native.OpenProcess(0x1000, false, pid);
+            if (handle == IntPtr.Zero) return false;
+            uint observed;
+            long creation;
+            try
+            {
+                observed = Native.GetPriorityClass(handle);
+                if (!Native.TryGetProcessCreation(handle, out creation)) return false;
+            }
+            finally { Native.CloseHandle(handle); }
+            if (!PriorityWatch.NeedsAudit(pass.PriorityTarget, observed, creation, pass.RendererCreation)) return false;
+            lock (sync)
+            {
+                priorityWatch.RecordCorrection(now);
+                gameBoostNextAudit.Remove(pid);
+            }
+            Logger.RepeatedInfo("game-priority-drift", Logger.Format("游戏提优 {0} 进程编号 {1} 优先级被改为 0x{2:X}，提前重新核对", "Game boost {0} pid {1}: priority changed to 0x{2:X}; re-auditing early", pass.RendererName, pid, observed));
+            return true;
+        }
+
+        private readonly PriorityWatch priorityWatch = new PriorityWatch();
+
         private BoostPass PrepareBoostPass()
         {
             BoostPass boostPass = new BoostPass();
@@ -269,7 +200,6 @@ namespace PaviseApp
             }
             // 名单只保留历史观测 本次进程能力由当前句柄核验 各动作仍使用原有有限失败预算
             boostPass.WriteDenied = false;
-            SyncFocusResourceOwnership(boostPass);
             RenderLane.SyncAutomaticPhase(Interlocked.Read(ref gameSessionStarts), boostPass.RendererPid, boostPass.RendererCreation, "lane:" + boostPass.ClassicThreadBoost);
             StepAutoCores(boostPass);
             AutoCorePlan autoCorePlan = corePlan;
@@ -279,9 +209,10 @@ namespace PaviseApp
             ResolvePriorityTarget(boostPass);
             return boostPass;
         }
-        internal static uint BoostPriorityTarget(PolicySnapshot policy = null)
+        // 进程优先级目标固定为高 实时会压住输入 桌面合成和音频线程 不再提供
+        internal static uint BoostPriorityTarget()
         {
-            return policy == null ? Native.HIGH_PRIORITY_CLASS : policy.GameCpuPriorityClass;
+            return Native.HIGH_PRIORITY_CLASS;
         }
         // 只往上调 游戏自己已是 Realtime 时保留原类别 不往下改
         internal static bool BoostPrioritySatisfied(uint target, long current)
@@ -364,7 +295,6 @@ namespace PaviseApp
             if (intPtr == IntPtr.Zero)
             {
                 int openError = Marshal.GetLastWin32Error();
-                pass.CpuPriorityError = openError;
                 bool wasAdded;
                 lock (sync)
                 {
@@ -743,5 +673,39 @@ namespace PaviseApp
             return Math.Max(0.0, Math.Min(100.0, cpuPercent));
         }
 
+    }
+    // 游戏优先级的轻量回读节奏 每 3 秒最多读一次 一分钟内被改回 3 次以上就不再提前核对
+    // 说明游戏或反作弊在主动设优先级 再抢只会来回拉锯 退回原来 20 到 30 秒一次的完整核对
+    internal sealed class PriorityWatch
+    {
+        internal const int IntervalMs = 3000;
+        internal const int MaxCorrectionsPerMinute = 3;
+        private int pid;
+        private long creation, nextTicks, windowStart;
+        private int corrections;
+
+        internal bool TryBegin(int targetPid, long targetCreation, long now)
+        {
+            if (targetPid != pid || targetCreation != creation)
+            {
+                pid = targetPid; creation = targetCreation;
+                nextTicks = 0; windowStart = now; corrections = 0;
+            }
+            if (now < nextTicks) return false;
+            nextTicks = now + IntervalMs * TimeSpan.TicksPerMillisecond;
+            if (now - windowStart >= TimeSpan.TicksPerMinute) { windowStart = now; corrections = 0; }
+            return corrections < MaxCorrectionsPerMinute;
+        }
+
+        internal void RecordCorrection(long now)
+        {
+            if (now - windowStart >= TimeSpan.TicksPerMinute) { windowStart = now; corrections = 0; }
+            corrections++;
+        }
+
+        internal static bool NeedsAudit(uint target, uint observed, long observedCreation, long expectedCreation)
+        {
+            return observed != 0 && observedCreation == expectedCreation && !GameMode.BoostPrioritySatisfied(target, observed);
+        }
     }
 }

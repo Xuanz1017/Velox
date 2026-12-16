@@ -5,6 +5,7 @@ namespace PaviseApp
         internal double? CpuPercent;
 
         internal double? GpuPercent;
+        internal double? GpuLastKnownPercent;
 
         internal ulong TotalMemoryBytes;
 
@@ -12,6 +13,6 @@ namespace PaviseApp
 
         internal string GpuUsageDescription;
 
-        internal string GpuUsageStatus;
+        internal OverviewThermalSnapshot Thermal;
     }
 }

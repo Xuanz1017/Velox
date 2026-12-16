@@ -2,6 +2,10 @@ param([string]$OutputDirectory)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $workspace = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
+$appSource = [IO.File]::ReadAllText((Join-Path $workspace 'src/App/Lifecycle/App.cs'))
+$versionMatch = [regex]::Match($appSource, '(?m)^\s*public const string Version = "([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)";\s*$')
+if (-not $versionMatch.Success) { throw 'Application version could not be read from src/App/Lifecycle/App.cs.' }
+$appVersion = $versionMatch.Groups[1].Value
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path ([IO.Path]::GetTempPath()) ('Pavise-PublicTests-' + [guid]::NewGuid().ToString('N')) }
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath $output) { throw 'Use a new output directory; earlier results are retained.' }
@@ -13,12 +17,14 @@ $suites = @(
     @{Name='AutomaticRetryOwner'; Arguments=''},
     @{Name='ConsumerRecovery'; Arguments=''},
     @{Name='TimerRetryBoundary'; Arguments=''},
-    @{Name='TamerRetry'; Arguments=''},
     @{Name='SecurityStartup'; Arguments=''},
     @{Name='SourceCleanup'; Arguments=''},
     @{Name='ChineseLogs'; Arguments=''},
+    @{Name='BuiltinProtectionCatalog'; Arguments=''},
     @{Name='PortugueseLanguage'; Arguments=''},
-    @{Name='PortugueseIntegration'; Arguments=''}
+    @{Name='PortugueseIntegration'; Arguments=''},
+    @{Name='McpProtocol'; Arguments=''},
+    @{Name='McpCoverage'; Arguments=''}
 )
 $results = New-Object 'Collections.Generic.List[object]'
 foreach ($suite in $suites) {
@@ -43,7 +49,7 @@ foreach ($suite in $suites) {
         if (-not $passed) { throw ('Public test failed; results retained without a retry: ' + $suite.Name) }
     } finally {
         $watch.Stop(); $child.Dispose()
-        [pscustomobject]@{Version='3.3.1.5';Passed=$results.Count -eq $suites.Count -and @($results | Where-Object { -not $_.Passed }).Count -eq 0;Suites=$results.ToArray();ProductStarted=$false;ResultsAreGameBenchmarks=$false} |
+        [pscustomobject]@{Version=$appVersion;Passed=$results.Count -eq $suites.Count -and @($results | Where-Object { -not $_.Passed }).Count -eq 0;Suites=$results.ToArray();ProductStarted=$false;ResultsAreGameBenchmarks=$false} |
             ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $output 'summary.json') -Encoding UTF8
     }
 }

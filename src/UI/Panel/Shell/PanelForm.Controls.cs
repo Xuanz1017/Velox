@@ -108,7 +108,7 @@ namespace PaviseApp
             {
                 return;
             }
-            if (!gameMode.SetProfileForceTrigger(keepId, automaticDetection))
+            if (!ApplyForceTrigger(keepId, automaticDetection))
             {
                 if (!gameMode.ProfileStoreSaveFailed)
                 {
@@ -117,9 +117,18 @@ namespace PaviseApp
             }
             else
             {
-                RefreshGames();
                 SelectProfile(keepId);
             }
+        }
+        // 强制接管 卡片菜单和 MCP 共用 没有登记 exe 的游戏不能开启
+        internal bool ApplyForceTrigger(string profileId, bool on)
+        {
+            if (!gameMode.SetProfileForceTrigger(profileId, on))
+            {
+                return false;
+            }
+            RefreshGames();
+            return true;
         }
         private GameLibraryItem ConfigurationItem(string id)
         {
@@ -442,136 +451,6 @@ namespace PaviseApp
                 RefreshSlowStateAsync();
             }
         }
-        public void RenderTo(string path, int pageIndex, bool showModePicker = false, string previewMode = null)
-        {
-            shotMode = true;
-            base.StartPosition = FormStartPosition.Manual;
-            base.Location = new Point(-20000, -20000);
-            Show();
-            if (pageIndex >= 0 && pageIndex < pages.Length)
-            {
-                nav.Select(pageIndex);
-                nav.SnapToSelection();
-                tuningNav.SnapToSelection();
-                if (curPage != null)
-                {
-                    curPage.Left = pageBaseLeft;
-                }
-            }
-            OnUiTick(null, EventArgs.Empty);
-            PerformancePreset? standard;
-            switch (previewMode)
-            {
-            default:
-                standard = null;
-                break;
-            case "standard":
-                standard = PerformancePreset.Standard;
-                break;
-            case "competitive":
-                standard = PerformancePreset.Competitive;
-                break;
-            case "extreme":
-                standard = PerformancePreset.Extreme;
-                break;
-            }
-            PerformancePreset? performancePreset = standard;
-            if (performancePreset.HasValue)
-            {
-                Theme.SetMode(performancePreset.Value, false);
-                modeButton.SetMode(performancePreset.Value);
-                nav.SetMode(performancePreset.Value, true);
-                tuningNav.SetMode(performancePreset.Value, true);
-                if (lblHeroMode != null)
-                {
-                    lblHeroMode.Text = ModeButton.ModeName(performancePreset.Value);
-                    lblHeroMode.ForeColor = Theme.Accent;
-                }
-                if (paviseCore != null)
-                {
-                    paviseCore.SetState(performancePreset.Value, true, false);
-                }
-            }
-            if (showModePicker && modeButton != null)
-            {
-                modeButton.PerformClick();
-            }
-            if (previewMode == "power" && powerButton != null)
-            {
-                SetPowerFlyout(true);
-            }
-            if (previewMode == "advanced")
-            {
-                nav.Select(lastAdvancedPage);
-                tuningNav.SnapToSelection();
-                if (curPage != null)
-                {
-                    curPage.Left = pageBaseLeft;
-                }
-            }
-            if (previewMode == "audit" && pageIndex == 6)
-            {
-                try
-                {
-                    RenderAudit(SystemAudit.Collect(400));
-                }
-                catch
-                {
-                }
-                if (lblAuditStatus != null)
-                {
-                    lblAuditStatus.Text = "";
-                }
-            }
-            if (previewMode == "settings-appearance" && pageIndex == 8 && settingsTabs != null)
-            {
-                settingsTabs.Index = AppearanceTab;
-            }
-            if (previewMode == "settings-maint" && pageIndex == 8 && settingsTabs != null)
-            {
-                settingsTabs.Index = 0;
-            }
-            Application.DoEvents();
-            StopPageReveal();
-            if (lstGames != null)
-            {
-                bool demoPathReplaced = false;
-                foreach (GameLibraryItem item in lstGames.Items)
-                {
-                    if (item.Profile != null && item.Profile.ExecutablePath != null && item.Profile.ExecutablePath.IndexOf("VeloxShot_", StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        Bitmap demoIcon = GameIcon(item.Profile.ExecutablePath);
-                        lock (gameIconCache)
-                            gameIconCache["D:\\Games\\NebulaStrike\\Binaries\\Win64\\NebulaStrike-Win64-Shipping.exe"] = demoIcon;
-                        item.Profile.ExecutablePath = "D:\\Games\\NebulaStrike\\Binaries\\Win64\\NebulaStrike-Win64-Shipping.exe";
-                        demoPathReplaced = true;
-                    }
-                }
-                if (demoPathReplaced)
-                {
-                    lstGames.Invalidate(true);
-                    Application.DoEvents();
-                }
-            }
-            using (Bitmap bitmap = new Bitmap(base.ClientSize.Width, base.ClientSize.Height))
-            {
-                DrawToBitmap(bitmap, new Rectangle(0, 0, base.ClientSize.Width, base.ClientSize.Height));
-                if (showModePicker && modeFlyout != null && modeFlyout.Visible)
-                {
-                    using (Bitmap bitmap2 = new Bitmap(modeFlyout.Width, modeFlyout.Height))
-                    {
-                        using (Graphics graphics = Graphics.FromImage(bitmap))
-                        {
-                            modeFlyout.DrawToBitmap(bitmap2, new Rectangle(0, 0, bitmap2.Width, bitmap2.Height));
-                            graphics.DrawImageUnscaled(bitmap2, modeFlyout.Left, modeFlyout.Top);
-                        }
-                    }
-                }
-                bitmap.Save(path, ImageFormat.Png);
-            }
-            Hide();
-            shotMode = false;
-        }
         private Label Section(Control parent, string text, int x, int y)
         {
             AccentLine accentLine = new AccentLine();
@@ -587,7 +466,7 @@ namespace PaviseApp
             parent.Controls.Add(label);
             return label;
         }
-        private Toggle MakeSwitch(bool on, EventHandler handler)
+        internal static Toggle MakeSwitch(bool on, EventHandler handler)
         {
             Toggle toggle = new Toggle();
             toggle.Size = new Size(Theme.S(46), Theme.S(24));

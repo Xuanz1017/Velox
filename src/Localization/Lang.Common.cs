@@ -75,6 +75,14 @@ namespace PaviseApp
             messages.Add("white.auto.details.anticheatdirs", new string[2] { "反作弊专用目录（完整目录段匹配，含目录内辅助进程）", "Anti-cheat directories (complete directory segments, including helper processes)" });
             messages.Add("white.auto.details.namekeywords", new string[2] { "进程名关键词", "Process-name keywords" });
             messages.Add("white.auto.details.descriptionwords", new string[2] { "文件描述、产品名与公司名关键词", "Keywords in file descriptions, product names, and company names" });
+            messages.Add("white.auto.overlay", new string[2] { "覆盖层宿主", "Overlay hosts" });
+            messages.Add("white.auto.overlay.list", new string[2] { "{0} 个覆盖层宿主进程", "{0} overlay host processes" });
+            messages.Add("white.auto.details.overlay.note", new string[2] { "覆盖层宿主在对局中不再被当作普通后台压制。停用后覆盖层可能随后台治理降帧。", "Overlay hosts are not governed as ordinary background during games. Turning this off can make overlays stutter under background governance." });
+            messages.Add("white.exempt.off", new string[2] { "已停用", "Off" });
+            messages.Add("white.exempt.locked", new string[2] { "内置保护，不可停用。", "Built-in protection; cannot be turned off." });
+            messages.Add("white.exempt.savefailed", new string[2] { "保存失败，设置未改变。", "Could not save; the setting is unchanged." });
+            messages.Add("white.exempt.reset", new string[2] { "恢复内置豁免", "Restore built-in exemptions" });
+            messages.Add("white.exempt.reset.confirm", new string[2] { "把所有内置豁免恢复到默认启用。", "Turn all built-in exemptions back on." });
             messages.Add("white.keyword.invalid", new string[2] { "关键词需要 {0} 到 {1} 个字。", "A keyword needs {0} to {1} characters." });
             messages.Add("white.keyword.exists", new string[2] { "这个关键词已经添加过了。", "This keyword has already been added." });
             messages.Add("white.keyword.full", new string[2] { "最多添加 {0} 个关键词。", "You can add up to {0} keywords." });
@@ -102,6 +110,7 @@ namespace PaviseApp
             messages.Add("white.search", new string[2] { "搜索白名单", "Search whitelist" });
             messages.Add("white.tabs.name", new string[2] { "进程规则分类", "Process rule category" });
             messages.Add("white.add.more", new string[2] { "更多添加方式", "More add options" });
+            messages.Add("white.add.menu", new string[2] { "更多", "More" });
             messages.Add("white.actions.more", new string[2] { "更多白名单操作", "More whitelist actions" });
             messages.Add("white.action.pick", new string[2] { "添加进程", "Add process" });
             messages.Add("white.action.keyword", new string[2] { "添加关键词", "Add keyword" });
@@ -146,7 +155,6 @@ namespace PaviseApp
             messages.Add("t.legacypurge.6", new string[2] { "无输入降级", "No-input throttling" });
             messages.Add("t.legacypurge.7", new string[2] { "电源滑块", "Power slider" });
             messages.Add("t.legacypurge.10", new string[2] { "网络优化", "Network optimization" });
-            messages.Add("t.legacypurge.11", new string[2] { "时间片校正", "Time-slice correction" });
             messages.Add("t.legacypurge.14", new string[2] { "辅助功能拦截", "Accessibility interception" });
             messages.Add("t.legacypurge.16", new string[2] { "旧键鼠队列设置恢复", "Legacy keyboard/mouse queue recovery" });
             messages.Add("t.legacypurge.21", new string[2] { "MSI 修复", "MSI fix" });

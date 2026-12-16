@@ -97,14 +97,6 @@ namespace PaviseApp
             }
         }
 
-        internal static object SessionGate
-        {
-            get
-            {
-                return sync;
-            }
-        }
-
         private static void IsolateInvalidJournal(string executable)
         {
             // 隔离同一故障期间 保留最初失败及其恢复记录
@@ -1173,8 +1165,12 @@ namespace PaviseApp
         public static void RestoreKind(string key)
         {
             lock (sync)
-                foreach (string executable in Settings.LoadStr(ListKey, "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string rawList;
+                if (!Settings.TryLoadStr(ListKey, out rawList) || string.IsNullOrEmpty(rawList)) return;
+                foreach (string executable in rawList.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
                     RestoreTarget(executable, key);
+            }
         }
 
         private static bool RestoreTarget(string executable, string onlyKey)
@@ -1269,7 +1265,10 @@ namespace PaviseApp
         {
             lock (sync)
             {
-                string[] loadStrParts = Settings.LoadStr("NvDrsList", "").Split(new char[1] { ';' }, StringSplitOptions.RemoveEmptyEntries);
+                string rawList;
+                if (!Settings.TryLoadStr(ListKey, out rawList)) return true;
+                if (string.IsNullOrEmpty(rawList)) return false;
+                string[] loadStrParts = rawList.Split(new char[1] { ';' }, StringSplitOptions.RemoveEmptyEntries);
                 string[] textEntries = loadStrParts;
                 foreach (string entryText in textEntries)
                 {
@@ -1286,8 +1285,11 @@ namespace PaviseApp
         {
             lock (sync)
             {
+                string rawList;
+                if (!Settings.TryLoadStr(ListKey, out rawList)) return false;
+                if (string.IsNullOrEmpty(rawList)) return true;
                 bool restored = true;
-                foreach (string executable in Settings.LoadStr(ListKey, "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+                foreach (string executable in rawList.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
                     restored &= RestoreTarget(executable, null);
                 return restored;
             }

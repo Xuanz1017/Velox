@@ -372,7 +372,7 @@ namespace PaviseApp
             }
         }
 
-        internal static bool CancelUnwrittenBoostPriority(int pid, long creation, uint previous, uint applied)
+        internal static bool ReleaseBoostPriorityWithoutRestore(int pid, long creation, uint previous, uint applied)
         {
             lock (sync)
             {
@@ -380,7 +380,7 @@ namespace PaviseApp
                 List<BoostEntry> priorities = LoadPriorityEntries();
                 if (entries == null || priorities == null)
                 {
-                    RememberUnwrittenPriority(pid, creation, previous, applied);
+                    RememberPrioritySettlement(pid, creation, previous, applied);
                     return false;
                 }
                 BoostEntry entry = FindEntry(entries, pid, creation) ?? FindEntry(priorities, pid, creation);
@@ -389,7 +389,8 @@ namespace PaviseApp
                     ForgetPrioritySettlement(pid, creation);
                     return true;
                 }
-                if (!PriorityWriteMatches(entry, previous, applied) || entry.PriorityPhase != BoostPriorityPhase.Intent) return false;
+                if (!PriorityWriteMatches(entry, previous, applied)) return false;
+                if (entry.PriorityPhase != BoostPriorityPhase.Intent) return false;
                 return SettleBoostPriority(entry);
             }
         }
@@ -474,7 +475,7 @@ namespace PaviseApp
             return true;
         }
 
-        private static void RememberUnwrittenPriority(int pid, long creation, uint previous, uint applied)
+        private static void RememberPrioritySettlement(int pid, long creation, uint previous, uint applied)
         {
             long ownerBirth;
             if (!ValidPriority(previous) || !ValidPriority(applied) || previous == applied

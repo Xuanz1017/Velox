@@ -41,16 +41,6 @@ namespace PaviseApp
                 Evidence = "机制明确",
                 Warn = false
             });
-            QuantumAudit.Finding finding = QuantumAudit.Inspect();
-            report.Persistent.Add(new AuditRow
-            {
-                Name = Lang.T("t.systemaudit.144"),
-                Value = finding.Value,
-                Note = finding.Note,
-                Evidence = "机制明确",
-                Warn = finding.Warn,
-                FixKey = (finding.CanRestore ? "quantum" : null)
-            });
             bool networkNeedsRepair = false;
             string message = "";
             try
@@ -178,7 +168,7 @@ namespace PaviseApp
             }
             if (gpuIrq.Gpu != null)
             {
-                auditIrqProposalText = auditIrqProposalText + " " + Lang.F("audit.irq.sample", gpuIrq.Gpu.Name, GpuIrqCheck.MaskText(gpuIrq.Gpu.Seen), gpuIrq.Gpu.Events, gpuIrq.Gpu.P99Us.ToString("F0"));
+                auditIrqProposalText = auditIrqProposalText + " " + Lang.F("audit.irq.sample", gpuIrq.Gpu.Name, gpuIrq.Gpu.ObservedProcessorText(), gpuIrq.Gpu.Events, gpuIrq.Gpu.P99Us.ToString("F0"));
             }
             report.Machine.Add(new AuditRow
             {
@@ -187,7 +177,7 @@ namespace PaviseApp
                 Note = auditIrqProposalText,
                 Warn = warn,
                 FixKey = "gpuirq",
-                Evidence = ((gpuIrq.Gpu != null && gpuIrq.Gpu.Events >= 300 && gpuIrq.Gpu.Seen != 0) ? "本机实测" : "未验证")
+                Evidence = ((gpuIrq.Gpu != null && gpuIrq.Gpu.Events >= GpuIrqCheck.MinEvents && gpuIrq.Gpu.HasProcessorEvidence) ? "本机实测" : "未验证")
             });
             foreach (SlowDriver item in gpuIrq.Slow)
             {
@@ -327,7 +317,7 @@ namespace PaviseApp
                     Name = Lang.T("t.systemauditverdicts.13"),
                     Value = Lang.T("t.systemauditverdicts.14"),
                     Note = Lang.T("t.systemauditverdicts.15"),
-                    Evidence = "台架实测",
+                    Evidence = EvMeasuredControlled,
                     Warn = true
                 });
             }
@@ -338,7 +328,7 @@ namespace PaviseApp
                     Name = Lang.T("cfg.group.bg"),
                     Value = Lang.T("t.systemauditverdicts.24"),
                     Note = Lang.T("t.systemauditverdicts.25"),
-                    Evidence = "台架实测",
+                    Evidence = EvMeasuredControlled,
                     Warn = false
                 });
             }

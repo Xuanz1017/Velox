@@ -272,7 +272,6 @@ namespace PaviseApp
             }, list);
             StepIf(Lang.T("set.apppref"), () => AppGpuPreferences.HasResidue, () => AppGpuPreferences.RestoreAll() || AppGpuPreferences.AbandonUnprovableForReset(), list);
             Step(Lang.T("t.legacypurge.10"), NetTweak.Restore, list);
-            Step(Lang.T("t.legacypurge.11"), QuantumTweak.Restore, list);
             Step("VBS", VbsTweak.Restore, list);
             StepIf(Lang.T("gm.laptopperf"), () => LaptopPerfMode.HasResidue, LaptopPerfMode.Restore, list);
             StepIf(Lang.T("t.linkmetric.name"), () => LinkMetricTweak.RepairedByPavise, LinkMetricTweak.Restore, list);
@@ -286,19 +285,21 @@ namespace PaviseApp
                 return !RenderLane.HasResidue();
             }, list);
             if (SuppressionCore.AntiCheatJobs == null) SuppressionCore.AntiCheatJobs = new AntiCheatJobPlatform();
-            AntiCheatAffinityLease.BeforeConstraintRestore = SuppressionCore.ClearRecordedAntiCheatJob;
-            Step("AC hard affinity", () => new AntiCheatAffinityLease().Recover(), list);
+            Step("AC hard affinity", RetiredAntiCheatAffinity.Recover, list);
+            StepIf(Lang.T("lib.display.title"), () => GameDisplayLease.Current.HasResidue, GameDisplayLease.Current.Restore, list);
             StepIf("FSO", FsoTweak.HasResidue, FsoTweak.RestoreAll, list);
             StepIf("CFG", CfgTweak.HasResidue, CfgTweak.RestoreAll, list);
+            StepIf("Windowed optimizations", () => WindowedOptimization.Current.HasResidue, WindowedOptimization.Current.Restore, list);
             StepIf("GPU name", GpuSpoof.HasResidue, GpuSpoof.RestoreAll, list);
             StepIf(Lang.T("gm.pausemaint"), () => MaintenancePause.HasResidue, MaintenancePause.Restore, list);
             StepIf("FTH", () => FthTweak.RepairedByPavise, FthTweak.Restore, list);
             list.AddRange(PerformanceTuning.RestoreAllFailures(ReportRestoreProgress));
             StepIf(Lang.T("irqcheck.purge"), () => GpuIrqCheck.HasResidue, GpuIrqCheck.RestoreAll, list);
-            string[] textEntries = new string[10]
+            string[] textEntries = new string[13]
             {
                 "pstate", "smooth", "shadercache", "ansel", "rebarfeat", "rebaropt", "rebarsize",
-                "dlssovr", "dlsspreset", NvDrsTweaks.KeyMaxFrames
+                "dlssovr", "dlsspreset", NvDrsTweaks.KeyMaxFrames, NvDrsTweaks.KeyForceP2,
+                NvDrsTweaks.KeyShaderOn, NvDrsTweaks.KeyFrl
             };
             foreach (string entryText in textEntries)
             {

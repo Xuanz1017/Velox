@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 
 namespace PaviseApp
 {
@@ -119,15 +119,15 @@ namespace PaviseApp
             messages.Add("audit.sec.verdicts", new string[2] { "结论清单，每条均标注依据", "Verdict list — every entry cites its evidence" });
             messages.Add("audit.evidence.format", new string[2] { "依据：{0}", "Evidence: {0}" });
             messages.Add("audit.evidence.local", new string[2] { "本机实测", "Measured locally" });
-            messages.Add("audit.evidence.bench", new string[2] { "台架实测", "Bench-tested" });
+            messages.Add("audit.evidence.controlled", new string[2] { "受控测试", "Measured in controlled tests" });
             messages.Add("audit.evidence.mechanism", new string[2] { "机制明确", "Mechanism-based" });
             messages.Add("audit.evidence.unverified", new string[2] { "未验证", "Unverified" });
-            messages.Add("audit.footer", new string[2] { "依据：本机实测、台架实测、机制明确、未验证。", "Evidence: measured here, bench-tested, mechanism clear, or unverified." });
+            messages.Add("audit.footer", new string[2] { "依据：本机实测、受控测试、机制明确、未验证。", "Evidence: measured here, measured in controlled tests, mechanism clear, or unverified." });
             messages.Add("rep.done", new string[2] { "{0} 本局 {1}，压制 {2} 个后台进程，合计占用 {3} CPU", "{0} this match {1}, suppressed {2} background processes, {3} CPU combined" });
             messages.Add("rep.top", new string[2] { " · 最高 {0} {1}", " · top {0} {1}" });
             messages.Add("rep.brief", new string[2] { "{0} · {1} · 压制 {2} 个后台", "{0} · {1} · {2} background processes" });
-            messages.Add("rep.pavise.cpu", new string[2] { " · Velox 自身平均 CPU {0}%", " · Velox itself averaged {0}% CPU" });
-            messages.Add("os.old.body", new string[2] { "当前系统版本 {0}，需 Windows 10 2004（{1}）或更高版本才能运行，推荐 Windows 11 24H2（{2}）。\r\n\r\n此前版本的系统改动已还原，程序将退出。", "Current system build: {0}. Requires Windows 10 2004 ({1}) or later; Windows 11 24H2 ({2}) is recommended.\r\n\r\nEarlier system changes were restored. The app will exit." });
+            messages.Add("rep.velox.cpu", new string[2] { " · Velox 自身平均 CPU {0}%", " · Velox itself averaged {0}% CPU" });
+            messages.Add("os.old.body", new string[2] { "当前系统版本 {0}，需 Windows 10（{1}）或更高版本才能运行，推荐 Windows 11 24H2（{2}）。\r\n\r\n此前版本的系统改动已还原，程序将退出。", "Current system build: {0}. Requires Windows 10 ({1}) or later; Windows 11 24H2 ({2}) is recommended.\r\n\r\nEarlier system changes were restored. The app will exit." });
             messages.Add("os.old.restorefail", new string[2] { "\r\n\r\n部分改动还原失败，详见日志。", "\r\n\r\nSome changes could not be restored; see the log." });
             messages.Add("t.peripheralcatalog.9", new string[2] { "蓝牙", "Bluetooth" });
             messages.Add("log.interruptattribution.9", new string[2] { "中断观测 已有别的会话在用 本次让开", "Interrupt observation: another session already owns the probe; standing down" });
@@ -195,7 +195,7 @@ namespace PaviseApp
             messages.Add("t.systemauditverdicts.14", new string[2] { "建议换连接方式", "Recommend switching connection type" });
             messages.Add("t.systemauditverdicts.15", new string[2] { "实测蓝牙 10.4ms，2.4G 3.6ms。改用 2.4G 或有线；无软件解法。", "Measured: Bluetooth 10.4 ms, 2.4G 3.6 ms. Use 2.4G or wired; no software fix." });
             messages.Add("t.systemauditverdicts.24", new string[2] { "建议开启", "Recommend enabling" });
-            messages.Add("t.systemauditverdicts.25", new string[2] { "合成台架六轮配对：1% Low 中位提升 90.7%，且未随时间恶化。", "Six paired synthetic runs: median 1% low improved 90.7%, with no time-based degradation." });
+            messages.Add("t.systemauditverdicts.25", new string[2] { "六轮配对合成测试：1% Low 中位提升 90.7%，且未随时间恶化。", "Six paired synthetic runs: median 1% low improved 90.7%, with no time-based degradation." });
             messages.Add("t.systemauditverdicts.60", new string[2] { "本次体检", "This audit" });
             messages.Add("t.systemauditverdicts.61", new string[2] { "各项检查均未发现需要处理的问题；上方分区仍列出实测状态供参考。", "No check found anything that needs action; the sections above still list the measured state for reference." });
             messages.Add("t.systemauditverdicts.62", new string[2] { "没有需要处理的项", "Nothing needs action" });
@@ -324,7 +324,6 @@ namespace PaviseApp
             messages.Add("t.systemaudit.138", new string[2] { "已关闭，无需处理。", "Disabled; no action required." });
             messages.Add("t.systemaudit.139", new string[2] { "当前电源计划", "Current power plan" });
             messages.Add("t.systemaudit.140", new string[2] { "启用电源计划后，对局自动切至高性能/卓越性能，退场还原。", "With power-plan control enabled, matches switch to High/Ultimate Performance and restore afterwards." });
-            messages.Add("t.systemaudit.144", new string[2] { "前台时间片", "Foreground time slice" });
             messages.Add("t.systemaudit.148", new string[2] { "网络限流值", "Network throttling index" });
             messages.Add("t.systemaudit.149", new string[2] { "NetworkThrottlingIndex 超出有效配置范围。", "NetworkThrottlingIndex is outside the valid settings." });
             messages.Add("t.systemaudit.150", new string[2] { "保留现有网络节流配置，无需修复。", "Preserve the existing network throttling setting; no repair required." });

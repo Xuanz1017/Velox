@@ -103,7 +103,8 @@ namespace PaviseApp
                     if (!map.TryGetValue(pid, out entry) || !SqueezeOwnedBy(entry, SuppressReason.Background)
                         || entry.OrigPri == uint.MaxValue || !entry.Journaled || entry.Creation <= 0 || entry.SqueezeAff != 0
                         || entry.BackgroundJobPlacement || entry.BackgroundRestorePending || entry.AutomaticLayoutSets != null
-                        || entry.SqueezeRefused || entry.GaveUp || now < entry.SqueezeRetryAt) continue;
+                        || entry.SqueezeRefused || entry.GaveUp || entry.ResourceJobAffinity != 0 || now < entry.SqueezeRetryAt
+                        || ResourceJobNeedsDiskOnly(entry, pid)) continue;
                     ulong requested = squeezeMask & (entry.OrigAff == 0 ? allMask : entry.OrigAff);
                     ulong target = requested == 0 ? 0 : SuppressionAffinityPolicy.SqueezeTarget(requested, entry.OrigAff, entry.OrigCpuSets, allMask, CpuTopology.MultiGroup);
                     if (target == 0) continue;
@@ -152,18 +153,19 @@ namespace PaviseApp
                 && !entry.BackgroundRestorePending && entry.BackgroundPlacementOwned && entry.BackgroundApplied == target;
         }
 
+        private bool ResourceJobNeedsDiskOnly(Entry entry, int pid)
+        {
+            return resourceJobInsufficientSafeCores && ClassifyResourceJob(entry, pid) == ResourceJobKind.Governed;
+        }
+
         public bool SetSqueeze(int pid, long creation, string name, ulong squeezeMask, SuppressReason reason, out bool changed)
         {
             changed = false;
-            if (squeezeMask != 0 && reason == SuppressReason.AntiCheat)
-            {
-                return false;
-            }
             if (squeezeMask != 0 && reason == SuppressReason.Background && (WeGameRuntimeProtection.IsProtectedRuntimeName(name) || PeripheralCatalog.IsInputAudioLike(name)))
             {
                 return false;
             }
-            if (reason != SuppressReason.AntiCheat && reason != SuppressReason.Background && squeezeMask != 0)
+            if (reason != SuppressReason.Background && squeezeMask != 0)
             {
                 return false;
             }
@@ -175,6 +177,10 @@ namespace PaviseApp
                 {
                     return false;
                 }
+                // 安全核不足时 撤回旧收核
+                if (squeezeMask != 0 && ResourceJobNeedsDiskOnly(entry, pid)) squeezeMask = 0;
+                // 资源 Job 已把它限在后台核里 核心由 Job 管 这里不再逐进程收核
+                if (squeezeMask != 0 && entry.ResourceJobAffinity != 0) return true;
                 // 协调目标只能收紧该进程的原范围 没有合法交集时撤回旧收核 其他后台字段保持原策略
                 ulong requested = reason == SuppressReason.Background ? squeezeMask & (entry.OrigAff == 0 ? allMask : entry.OrigAff) : squeezeMask;
                 squeezeAffValue = ((requested == 0) ? 0 : SuppressionAffinityPolicy.SqueezeTarget(requested, entry.OrigAff, entry.OrigCpuSets, allMask, CpuTopology.MultiGroup));
@@ -225,6 +231,11 @@ namespace PaviseApp
             try
             {
                 if (!SameProcess(processHandle, entry))
+                {
+                    return false;
+                }
+                if (squeezeAffValue != 0 && reason == SuppressReason.Background
+                    && PeripheralCatalog.IsInputChainProcess(name, Native.ImagePath(processHandle)))
                 {
                     return false;
                 }
@@ -403,7 +414,7 @@ namespace PaviseApp
                         currentEntry.BackgroundRestorePending = false;
                     }
                     currentEntry.SqueezeAff = squeezeAffValue;
-                    bool applyThrottleSucceeded = ApplyThrottle(processHandle, currentEntry.Level, currentEntry.OrigPri, currentEntry.OrigAff, currentEntry.OrigCpuSets, AntiCheatThrottled(currentEntry), DesiredAffinityOf(currentEntry), false, currentEntry);
+                    bool applyThrottleSucceeded = ApplyThrottle(processHandle, currentEntry.Level, currentEntry.OrigPri, currentEntry.OrigAff, currentEntry.OrigCpuSets, DesiredAffinityOf(currentEntry), false, currentEntry);
                     if (!applyThrottleSucceeded && squeezeAffValue != 0)
                     {
                         currentEntry.SqueezeAff = 0uL;
@@ -557,7 +568,7 @@ namespace PaviseApp
         private void DetectBackgroundPlacementChange(IntPtr handle, Entry e)
         {
             ulong mask;
-            if (!EnforceBackgroundAffinity && !e.BackgroundRestorePending && e.BackgroundPlacementOwned && !e.SqueezeRefused && (e.Reasons & SuppressReason.AntiCheat) == 0 && (!Native.TryQueryAffinity(handle, out mask) || mask != ((e.SqueezeAff == 0) ? e.OrigAff : e.SqueezeAff) || !Native.CpuSetsMatch(handle, e.OrigCpuSets ?? new uint[0])))
+            if (!EnforceBackgroundAffinity && !e.BackgroundRestorePending && e.BackgroundPlacementOwned && !e.SqueezeRefused && (!Native.TryQueryAffinity(handle, out mask) || mask != ((e.SqueezeAff == 0) ? e.OrigAff : e.SqueezeAff) || !Native.CpuSetsMatch(handle, e.OrigCpuSets ?? new uint[0])))
             {
                 e.SqueezeRefused = true;
                 e.SqueezeAff = 0uL;
@@ -567,16 +578,7 @@ namespace PaviseApp
 
         private static bool SqueezeOwnedBy(Entry e, SuppressReason reason)
         {
-            if (e.AntiCheatPlacementExternal || reason == SuppressReason.AntiCheat)
-            {
-                return false;
-            }
-            bool valuesMatch = (e.Reasons & SuppressReason.AntiCheat) != 0;
-            if (!valuesMatch)
-            {
-                return (e.Reasons & SuppressReason.Background) != 0;
-            }
-            return false;
+            return !e.AntiCheatPlacementExternal && (e.Reasons & SuppressReason.Background) != 0;
         }
 
         public int ClearSqueezes(SuppressReason reason)

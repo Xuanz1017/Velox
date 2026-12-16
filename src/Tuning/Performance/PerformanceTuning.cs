@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.Threading;
 
 namespace PaviseApp
@@ -37,7 +38,7 @@ namespace PaviseApp
             {
                 // 有意排除可变的诊断信息和提交标志
                 string key = recoverySessionSerial + "|" + RecoveryPart(receipt.Id) + RecoveryPart(receipt.Target)
-                    + RecoveryPart(receipt.Original) + RecoveryPart(receipt.Expected) + RecoveryPart(receipt.VisualOwner);
+                    + RecoveryPart(receipt.Original) + RecoveryPart(receipt.Expected);
                 UserRestoreScope user = UserRestoreScope.Current;
                 if (user != null) return RestoreForUser(user, key, receipt, restore);
                 int failures;
@@ -76,7 +77,9 @@ namespace PaviseApp
         private sealed class UserRestoreScope : IDisposable
         {
             [ThreadStatic] internal static UserRestoreScope Current;
+            private static long nextSerial;
             internal readonly HashSet<string> Failed = new HashSet<string>(StringComparer.Ordinal);
+            internal readonly long Serial = Interlocked.Increment(ref nextSerial);
             internal UserRestoreScope() { Current = this; }
             public void Dispose() { Current = null; }
         }
@@ -197,26 +200,25 @@ namespace PaviseApp
             {
                 value = Settings.LoadStr(id + "State", "");
             }
-            bool live = value == "live-applied" || value == "live-restored";
-            if (value != "configured" && value != "restored" && !live)
+            if (value != "configured" && value != "restored")
             {
                 return value;
             }
             switch (BootSessionIdentity.Compare(Settings.LoadStr(id + "Boot", ""), readBoot()))
             {
             case IrqRebootState.Rebooted:
-                return (value == "configured" || value == "live-applied") ? "ready" : "restored";
+                return value == "configured" ? "ready" : "restored";
             case IrqRebootState.Unknown:
                 return "unverified";
             default:
-                return live ? value : (value == "configured" ? "pending-reboot" : "restore-pending-reboot");
+                return value == "configured" ? "pending-reboot" : "restore-pending-reboot";
             }
         }
 
         internal static bool SetEnvironment(string id, bool on, Action completed)
         {
             PerformanceAction action = PerformanceActionCatalog.Find(id);
-            if (action == null || !action.Environment || (on && PerformanceActionCatalog.IsRetired(id)))
+            if (action == null || !action.Environment)
             {
                 return false;
             }
@@ -311,14 +313,20 @@ namespace PaviseApp
 
         internal static string EnvironmentAutomaticCycle(string id)
         {
-            return RecoveryCycleSerial + "\n" + id;
+            return ActionCycle(id);
+        }
+
+        // 用户每次主动开关都是一次新尝试 后台自动核对仍按恢复周期只试一次
+        // 否则外部改过值后 放弃旧托管的那次失败会把用户之后的点击一直拦到下一局
+        private static string ActionCycle(string suffix)
+        {
+            UserRestoreScope user = UserRestoreScope.Current;
+            return RecoveryCycleSerial + "\n" + suffix + (user == null ? "" : "\nuser:" + user.Serial.ToString(CultureInfo.InvariantCulture));
         }
 
         private static string VerifiedEnvironmentState(string id, bool on)
         {
             string value = Settings.LoadStr(id + "State", "");
-            if (id == PerformanceActionCatalog.Quantum && (on ? value == "live-applied" : value == "live-restored"))
-                return value;
             if (!on)
             {
                 if (value != "restored")
@@ -349,7 +357,7 @@ namespace PaviseApp
                 return false;
             }
             Predicate<PerformanceActionStore.Receipt> selected = (PerformanceActionStore.Receipt receipt) => receipt.Id == "EnvCpuMitigationsV1";
-            ActionFailureStore.BeginAutomaticCycle("EnvCpuMitigationsV1", "system", RecoveryCycleSerial + "\nexpanded:" + CpuMitigationsExpanded);
+            ActionFailureStore.BeginAutomaticCycle("EnvCpuMitigationsV1", "system", ActionCycle("expanded:" + CpuMitigationsExpanded));
             if (ActionFailureStore.IsIsolated("EnvCpuMitigationsV1", "system") && !RestoreWhere(selected))
             {
                 ActionFailureStore.Trip("EnvCpuMitigationsV1", "system", "CPU mitigation recovery incomplete before retry");
@@ -357,7 +365,7 @@ namespace PaviseApp
                 return false;
             }
             ActionFailureStore.CancelApply("EnvCpuMitigationsV1", "system");
-            ActionFailureStore.BeginAutomaticCycle("EnvCpuMitigationsV1", "system", RecoveryCycleSerial + "\nexpanded:" + CpuMitigationsExpanded);
+            ActionFailureStore.BeginAutomaticCycle("EnvCpuMitigationsV1", "system", ActionCycle("expanded:" + CpuMitigationsExpanded));
             string reason;
             if (!ActionFailureStore.TryBeginApply("EnvCpuMitigationsV1", "system", out reason))
             {
@@ -466,12 +474,12 @@ namespace PaviseApp
                 {
                     continue;
                 }
-                // 已删除功能的记录直接丢弃 系统里的值保持现状
+                // 已下架功能按记录还原原值 做不了也清记录 不挡住其他项的还原
                 if (PerformanceActionStore.IsRemoved(item.Id))
                 {
-                    if (!PerformanceActionStore.Discard(item))
+                    if (!RetiredActionRestore.RestoreForUninstall(item))
                     {
-                        Logger.Info(Logger.Format("性能还原 | {0} | {1} | 已删除功能的记录未能清除", "Performance restore | {0} | {1} | records of removed features could not be cleared", item.Id, item.Target));
+                        Logger.Info(Logger.Format("性能还原 | {0} | {1} | 已下架功能的记录未能清除", "Performance restore | {0} | {1} | records of retired features could not be cleared", item.Id, item.Target));
                     }
                     continue;
                 }
@@ -544,19 +552,10 @@ namespace PaviseApp
             return RestoreAllFailures().Count == 0;
         }
 
-        internal static bool RestoreSession()
-        {
-            return RestoreWhere((PerformanceActionStore.Receipt r) => r.Id == "AutoDefenderSessionV1" || r.Id == "AutoBackgroundFpsV1" || r.Id == "MatchVisualEffectsV1");
-        }
-
         internal static string Label(string state)
         {
             switch (state)
             {
-            case "live-applied":
-                return PerformancePolicy.Text("已在线应用 · 无需重启电脑", "Applied online; no PC restart");
-            case "live-restored":
-                return PerformancePolicy.Text("已在线恢复 · 无需重启电脑", "Restored online; no PC restart");
             case "working":
                 return PerformancePolicy.Text("正在配置", "Configuring");
             case "restoring":
@@ -579,8 +578,6 @@ namespace PaviseApp
                 return PerformancePolicy.Text("已关闭", "Off");
             case "unsupported":
                 return PerformancePolicy.Text("无适用设备或接口", "No applicable target");
-            case "inactive":
-                return PerformancePolicy.Text("Defender 未运行 · 已跳过", "Defender off; skipped");
             case "failed":
                 return PerformancePolicy.Text("配置未完成 · 查看记录", "Configuration incomplete; see records");
             case "stopped":

@@ -23,7 +23,7 @@ namespace PaviseApp
                     return false;
                 }
                 if (entry.ResourceJobOnlyIo) return ReleaseResourceJob(entry, entry.AccountingPid);
-                // 资源 Job 锁住的 Idle 要先解开 优先级才写得回去 反作弊按它自己的逐字段回执恢复
+                // 资源 Job 的核心限制要先解开 原亲和性才写得回去 反作弊按它自己的逐字段回执恢复
                 InheritedPriorities inherited = ReadInheritedPriorities(handle, entry);
                 if (!RestoreBackgroundPlacement(handle, entry)) return false;
                 if (!ReleaseJobBeforeProcessRestore(handle, entry, entry.AccountingPid, inherited)) return false;
@@ -219,7 +219,7 @@ namespace PaviseApp
 
         private uint RestorablePressedPriority(IntPtr handle, Entry entry)
         {
-            return !entry.OrdinaryValues || entry.OrdinaryPriorityOwned || FocusPriorityStillOwned(entry)
+            return !entry.OrdinaryValues || entry.OrdinaryPriorityOwned
                 ? Native.GetPriorityClass(handle) : 0u;
         }
 
@@ -339,7 +339,7 @@ namespace PaviseApp
                 }
                 if (e.ResourceJobOnlyIo)
                     return ReleaseResourceJob(e, pid) ? RestoreResult.Restored : RestoreResult.Protected;
-                // 资源 Job 锁住的 Idle 要先解开 优先级才写得回去 写回前记下被压的值 用来认出继承了它的子孙
+                // 资源 Job 的核心限制要先解开 原亲和性才写得回去 写回前记下被压的值 用来认出继承了它的子孙
                 InheritedPriorities inherited = ReadInheritedPriorities(restoreHandle, e);
                 if (RestoreBackgroundPlacement(restoreHandle, e) && ReleaseJobBeforeProcessRestore(restoreHandle, e, pid, inherited) && (HasAntiCheatResources(e) ? RestoreRecordedAntiCheatResources(restoreHandle, e)
                     : RestoreOrdinaryEntryValues(restoreHandle, e)))
@@ -469,7 +469,6 @@ namespace PaviseApp
 
         private bool TryNeutralizeUnwritableLocked(IntPtr h, int pid, Entry e)
         {
-            if (HasAntiCheatResources(e) && AntiCheatThrottled(e)) return false;
             if (e == null || e.OrigPri == uint.MaxValue)
             {
                 return false;
@@ -559,7 +558,7 @@ namespace PaviseApp
                 if (map.TryGetValue(pid, out currentEntry) && currentEntry == e)
                 {
                     if (restoreOutcome == RestoreResult.Gone && HasAntiCheatResources(e)
-                        && !ClearAntiCheatJob(e, () => SaveAntiCheatResourceJournal(e)))
+                        && !ClearAntiCheatJob(e, () => SaveJournalLocked(true, true)))
                         restoreOutcome = result = RestoreResult.Protected;
                     if (e.Reasons == SuppressReason.None)
                     {
@@ -568,7 +567,7 @@ namespace PaviseApp
                             RemoveEntryLocked(pid);
                             if (HasAntiCheatResources(e) && !SaveJournalLocked(true))
                             {
-                                SetEntryLocked(pid, e); e.AntiCheatResourceRemovalPending = true;
+                                SetEntryLocked(pid, e);
                                 restoreOutcome = result = RestoreResult.Protected;
                             }
                         }
@@ -662,16 +661,6 @@ namespace PaviseApp
             }
             lock (sync) RecordFailureBudget(e, "restore", restoreOutcome != RestoreResult.Protected, e.NextRetryTicks);
             return restoreOutcome == RestoreResult.Restored;
-        }
-
-        internal void RetryAntiCheatResourceRecovery()
-        {
-            var pending = new List<KeyValuePair<int, Entry>>();
-            lock (sync)
-                foreach (KeyValuePair<int, Entry> item in map)
-                    if (HasAntiCheatResources(item.Value) && item.Value.Reasons == SuppressReason.None
-                        && !RestoreBudgetBlocked(item.Value, "restore", true)) pending.Add(item);
-            foreach (KeyValuePair<int, Entry> item in pending) TryRestore(item.Key, item.Value, true);
         }
 
         public void RetryPending()

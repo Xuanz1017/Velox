@@ -18,14 +18,13 @@ namespace PaviseApp
 
     internal struct CorePlacementMarkers
     {
-        internal readonly ulong AceMask, RenderMask;
+        internal readonly ulong RenderMask;
         internal readonly bool Running;
-        internal readonly string AceMismatchKey, RenderMismatchKey;
+        internal readonly string RenderMismatchKey;
 
-        internal CorePlacementMarkers(ulong aceMask, ulong renderMask, bool running, string aceMismatchKey, string renderMismatchKey)
+        internal CorePlacementMarkers(ulong renderMask, bool running, string renderMismatchKey)
         {
-            AceMask = aceMask; RenderMask = renderMask; Running = running;
-            AceMismatchKey = aceMismatchKey; RenderMismatchKey = renderMismatchKey;
+            RenderMask = renderMask; Running = running; RenderMismatchKey = renderMismatchKey;
         }
     }
 
@@ -65,9 +64,7 @@ namespace PaviseApp
             }
             if (!running && PolicyResolver.For(profile).GameSchedulingOn)
                 render = PredictRenderCoreMask(profile, draftPreview ? renderDraft : PolicyResolver.GameSchedulingRule(profile), allocated);
-            string aceMismatch;
-            ulong ace = ReadAceCoreMarkers(profile, running, out aceMismatch);
-            return new CorePlacementMarkers(ace, render, running, aceMismatch, renderMismatch);
+            return new CorePlacementMarkers(render, running, renderMismatch);
         }
 
         internal static ulong PredictRenderCoreMask(GameProfile profile, CriticalThreadRule rule, ulong? systemAllocated = null)
@@ -99,6 +96,8 @@ namespace PaviseApp
                 // 资源草案与调度策略均下局生效 继承全局时也冻结本局解析值
                 criticalSessionPreference.Overrides[PolicyCatalog.KeyBoost] = policy.ValueOf(PolicyCatalog.KeyBoost);
             }
+            // 提优范围也在开局解析一次 整局不变
+            CaptureSessionBoostScopeLocked(profile);
         }
 
         private GameProfile CriticalPreferenceProfileLocked(string profileId)

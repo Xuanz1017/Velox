@@ -1,4 +1,4 @@
-﻿using System.Collections.Generic;
+using System.Collections.Generic;
 
 namespace PaviseApp
 {
@@ -71,10 +71,6 @@ namespace PaviseApp
             messages.Add("lib.family.save.failed", new string[2] { "未能保存此设置。条目可能已更新，请核对后重试。", "This setting could not be saved. The entry may have changed; review it and try again." });
             messages.Add("lib.runtime.priority.access", new string[2] { "进程访问被拒绝", "Process access denied" });
             messages.Add("lib.runtime.priority.cpu", new string[2] { "CPU 优先级设置失败", "Could not set CPU priority" });
-            messages.Add("lib.runtime.realtime.pending", new string[2] { "实时待核验", "Realtime pending verification" });
-            messages.Add("lib.runtime.realtime.verified", new string[2] { "本局实时已生效", "Realtime verified this session" });
-            messages.Add("lib.runtime.realtime.privilege", new string[2] { "缺少实时调度权限", "Realtime scheduling privilege missing" });
-            messages.Add("lib.runtime.realtime.denied", new string[2] { "实时调度请求被拒绝", "Realtime priority request denied" });
             messages.Add("lib.runtime.priority.io", new string[2] { "磁盘 I/O 优先级设置失败", "Could not set disk I/O priority" });
             messages.Add("lib.runtime.priority.gpu", new string[2] { "GPU 优先级设置失败", "Could not set GPU priority" });
             messages.Add("lib.runtime.target.exited", new string[2] { "目标进程已退出", "The target process has exited" });
@@ -96,16 +92,12 @@ namespace PaviseApp
             messages.Add("lib.runtime.affinity.recovery", new string[2] { "原亲和性设置尚未恢复", "The original affinity settings could not be restored" });
             messages.Add("lib.runtime.thread.write", new string[2] { "无法设置或核验游戏线程优先级", "Could not set or verify game thread priority" });
             messages.Add("lib.runtime.thread.stopped", new string[2] { "线程提优失败，本阶段已停止重试", "Thread boost failed. Retries stopped for this phase." });
-            messages.Add("core.marker.ace", new string[2] { "ACE", "ACE" });
             messages.Add("core.marker.render", new string[2] { "REN", "REN" });
-            messages.Add("core.marker.ace.actual", new string[2] { "ACE 反作弊在此运行（空闲优先级）", "ACE anti-cheat runs here at idle priority" });
             messages.Add("core.marker.render.liveRange", new string[2] { "当前进程可用范围或核心预留不同", "The current process range or core reservations differ" });
             messages.Add("core.marker.render.savedLater", new string[2] { "新保存的选核将在下局应用", "The newly saved CPU selection applies next game" });
             messages.Add("core.marker.render.actual", new string[2] { "渲染线程绑定在此核", "The render thread is bound to this CPU" });
-            messages.Add("core.marker.ace.planned", new string[2] { "预计在此运行 ACE 反作弊（空闲优先级）", "ACE anti-cheat is expected to run here at idle priority" });
             messages.Add("core.marker.render.planned", new string[2] { "预计将渲染线程绑定到此核", "The render thread is expected to bind to this CPU" });
             messages.Add("core.marker.actual.differs", new string[2] { "实际位置与预计不同（{0}）", "Actual placement differs from the plan ({0})" });
-            messages.Add("core.marker.conflict", new string[2] { "ACE 与渲染线程会争用同一物理核", "ACE and the render thread compete for the same physical core" });
             messages.Add("lib.family.whitelist.note", new string[3] { "# 可在游戏库英雄联盟卡片里设置「压制家族进程」。白名单独立生效。", "# Configure Suppress family processes on the League of Legends card in the library. The whitelist applies independently.", "# ゲームライブラリの League of Legends カードで「関連プロセスを抑制」を設定できます。許可リストは独立して適用されます。" });
             messages.Add("lib.render.observation.failed", new string[2] { "渲染观察记录保存失败", "Render observation could not be saved" });
             messages.Add("lib.render.observation.saved", new string[2] { "已观察渲染活动", "Render activity observed" });
@@ -152,6 +144,7 @@ namespace PaviseApp
             messages.Add("lib.lowlatency", new string[2] { "NVIDIA 低延迟", "NVIDIA low latency" });
             messages.Add("lib.framegen", new[] { "核显补帧", "iGPU frame generation" });
             messages.Add("lib.framegen.experimental", new[] { "实验性", "Experimental" });
+            messages.Add("lib.framegen.os", new[] { "需要 Windows 10 1903 或更高版本", "Requires Windows 10 1903 or later" });
             messages.Add("lib.framegen.multiplier", new[] { "核显补帧倍率", "iGPU frame generation multiplier" });
             messages.Add("lib.framegen.confirm.title", new[] { "为这款游戏开启 {0} 倍补帧吗？", "Enable {0}x frame generation for this game?" });
             messages.Add("lib.framegen.confirm.2x", new[] { "如果游戏原本每秒显示 60 帧，核显会尝试在每两帧之间补 1 帧。在 120 Hz 屏幕上，每秒最多能显示 120 帧，看起来更流畅。按键和鼠标的反应可能会稍慢。", "If the game runs at 60 frames per second, the integrated GPU can add one frame between each pair. A 120 Hz screen can then show up to 120 frames per second for smoother motion. Keyboard and mouse input may feel slightly delayed." });
@@ -163,15 +156,13 @@ namespace PaviseApp
             messages.Add("lib.framegen.save.failed", new[] { "未能保存这款游戏的核显补帧设置，请重试。", "Could not save the frame generation setting for this game. Please try again." });
             messages.Add("lib.lowlatency.tip", new string[2] { "默认关闭。为本游戏把 NVIDIA 驱动的预渲染帧限制为 1，可能降低输入延迟，帧率可能略降。仅 DX9/DX11 有效；DX12/Vulkan 由游戏管理，有 Reflex 时优先用 Reflex。启动游戏前写入，已在运行的游戏需重启；关闭或退局恢复 Velox 的驱动改动。", "Off by default. Limits NVIDIA pre-rendered frames to 1 for this game; may lower input latency and slightly lower FPS. DX9/DX11 only: DX12/Vulkan games manage this themselves, and Reflex takes priority. Written before launch, so running games need a restart. Off or game exit restores Velox driver changes." });
             messages.Add("lib.rebar.driver", new string[2] { "NVIDIA 驱动接口不可用，本次未开启。仅支持 NVIDIA，请检查驱动安装。", "NVIDIA driver interface unavailable; the setting remains off. NVIDIA only; check the driver installation." });
-            messages.Add("lib.ace", new string[2] { "ACE 反作弊压制", "ACE anti-cheat suppression" });
-            messages.Add("lib.ace.cores.actualDiffers", new string[2] { "实际位置已由系统核验。ACE 进程允许使用的范围或本局保留的核心可能与预计时不同。", "Windows verified the actual placement. The ACE process's allowed range or this session's reserved cores may differ from the preview." });
-            messages.Add("lib.ace.tip", new string[2] { "默认关闭，按游戏开启。只在本游戏对局中压制装在正式位置的 ACE 进程。使用最低 CPU 和磁盘 I/O 优先级、内存优先级 1、效率模式，并忽略计时器精度请求。使用每进程 Job 锁定 Idle 优先级和选中的辅助核池，无法入 Job 时退回逐进程设置。EasyAntiCheat、BattlEye、Vanguard 和游戏目录自带的组件仅保护。退局、游戏退出或关闭开关后恢复设置。", "Off by default and configurable per game. Applies only to ACE processes installed in the standard location during this game's matches. Uses the lowest CPU and disk I/O priorities, memory priority 1, and efficiency mode, and ignores timer resolution requests. Uses a separate Job for each process to lock Idle priority and the selected auxiliary core pool, with per-process settings as fallback when Job assignment fails. EasyAntiCheat, BattlEye, Vanguard and game-bundled components receive protection only. Settings are restored when the match ends, the game exits or the switch is turned off." });
-            messages.Add("lib.ace.off", new string[2] { "默认关闭 · 仅适用于 ACE", "Off by default · ACE only" });
-            messages.Add("lib.ace.on", new string[2] { "本游戏对局中压制 ACE", "ACE suppression during this game's matches" });
-            messages.Add("lib.ace.confirm", new string[2] { "为本游戏开启 ACE 反作弊压制？只在本游戏对局中压制装在正式位置的 ACE 进程。使用最低 CPU 和磁盘 I/O 优先级、内存优先级 1、效率模式，并忽略计时器精度请求。使用每进程 Job 锁定 Idle 优先级和选中的辅助核池，无法入 Job 时退回逐进程设置。EasyAntiCheat、BattlEye、Vanguard 和游戏目录自带的组件仅保护。退局、游戏退出或关闭开关后恢复设置。厂商可能将此视为对反作弊进程的干预并作出处罚。", "Turn on ACE anti-cheat suppression for this game? Applies only to ACE processes installed in the standard location during this game's matches. Uses the lowest CPU and disk I/O priorities, memory priority 1, and efficiency mode, and ignores timer resolution requests. Uses a separate Job for each process to lock Idle priority and the selected auxiliary core pool, with per-process settings as fallback when Job assignment fails. EasyAntiCheat, BattlEye, Vanguard and game-bundled components receive protection only. Settings are restored when the match ends, the game exits or the switch is turned off. The vendor may treat changes to anti-cheat processes as interference and penalize them." });
-            messages.Add("lib.ace.failed", new string[2] { "ACE 反作弊压制设置未能保存，请重试。", "The ACE anti-cheat suppression setting could not be saved. Please try again." });
             messages.Add("lib.rebar.tip", new string[2] { "为本游戏请求 NVIDIA ReBAR，需硬件、驱动支持及 BIOS 已开启。可能需重启游戏；关闭或退局恢复 Velox 的驱动改动。实际效果请逐游戏测试。", "Requests NVIDIA ReBAR for this game; requires compatible hardware and driver, with ReBAR enabled in BIOS. May need a game restart. Off or game exit restores Velox driver changes. Test results per game." });
-            messages.Add("lib.threadboost.tip", new string[2] { "游戏在前台时轻量识别画面提交线程，将它设为最高（时间关键）。识别额度用完时改提最忙线程，不固定核心。默认开，可单独关闭。下局生效，退局恢复。", "Uses lightweight sampling while the game is in the foreground and raises the frame-submitting thread to time-critical priority. When the identification budget runs out, it raises the busiest thread without pinning. On by default and configurable per game. Changes apply next session and are restored at game end." });
+            messages.Add("lib.threadboost.tip", new string[2] { "游戏在前台时轻量识别画面提交线程和主逻辑线程并提优，档位按提优范围：关键线程时分别提到最高和高于正常，整个游戏时都提到时间关键。识别额度用完时改提最忙线程，不固定核心。默认开，可单独关闭。下局生效，退局恢复。", "Uses lightweight sampling while the game is in the foreground to boost the frame-submitting and main logic threads. Levels follow Boost scope: Key threads uses highest and above normal; Whole game uses time-critical for both. When the identification budget runs out, it raises the busiest thread without pinning. On by default and configurable per game. Changes apply next session and are restored at game end." });
+            messages.Add("boostscope.title", new string[2] { "提优范围", "Boost scope" });
+            messages.Add("boostscope.threads", new string[2] { "关键线程", "Key threads" });
+            messages.Add("boostscope.process", new string[2] { "整个游戏", "Whole game" });
+            messages.Add("boostscope.threads.detail", new string[2] { "只提游戏最关键的几条线程，游戏进程本身不改。CPU 吃满时系统里的其他程序也能正常运行。适合中低端 CPU 和高负载游戏。", "Boosts only the game's most important threads and leaves the game process itself unchanged. Other programs keep running normally when the CPU is maxed out. Suited to low and mid-range CPUs and CPU-heavy games." });
+            messages.Add("boostscope.process.detail", new string[2] { "整个游戏进程提到「高」，关键线程提到最高。CPU 吃满时其他程序可能要排队。适合 CPU 有余量的电脑。", "Raises the whole game process to High and its key threads to the highest level. Other programs may have to wait when the CPU is maxed out. Suited to PCs with CPU headroom." });
             messages.Add("ofd.game", new string[2] { "选择游戏 EXE 或 Windows 快捷方式", "Select a game EXE or Windows shortcut" });
             messages.Add("ofd.filter", new string[2] { "游戏程序或快捷方式 (*.exe;*.lnk;*.url)|*.exe;*.lnk;*.url|程序 (*.exe)|*.exe|快捷方式 (*.lnk;*.url)|*.lnk;*.url", "Game program or shortcut (*.exe;*.lnk;*.url)|*.exe;*.lnk;*.url|Programs (*.exe)|*.exe|Shortcuts (*.lnk;*.url)|*.lnk;*.url" });
             messages.Add("t.gamemodelibrary.1", new string[2] { "该游戏已在列表中", "This game is already in the list" });

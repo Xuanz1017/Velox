@@ -11,6 +11,50 @@ namespace PaviseApp
 
         private static void AddPerformanceMessages(Dictionary<string, string[]> messages)
         {
+            messages.Add("retired.restore.title", new[] { "已还原旧版设置", "Legacy settings restored", null, "Configurações antigas restauradas", "已還原舊版設定" });
+            messages.Add("retired.restore.intro", new[] {
+                "以下设置曾被 Velox 旧版功能改动，现已还原。这些功能已下架。",
+                "Velox restored the settings below. They were changed by features that have since been removed.",
+                null,
+                "O Velox restaurou as configurações abaixo. Elas haviam sido alteradas por recursos que foram removidos.",
+                "以下設定曾由 Velox 舊版功能變更，目前已還原。這些功能已下架。"
+            });
+            messages.Add("retired.restore.item", new[] { "{0}（{1}）", "{0} ({1})", null, "{0} ({1})", "{0}（{1}）" });
+            messages.Add("retired.restore.afterRestart", new[] { "重启后生效", "takes effect after restart", null, "entra em vigor após reiniciar", "重新啟動後生效" });
+            messages.Add("retired.restore.applied", new[] { "已生效", "in effect", null, "em vigor", "已生效" });
+            messages.Add("retired.restore.noRestart", new[] { "无需重启", "no restart needed", null, "não precisa reiniciar", "無需重新啟動" });
+            messages.Add("retired.restore.recommend", new[] {
+                "建议重启电脑，让所有改动生效。",
+                "We recommend restarting your computer so all changes take effect.",
+                null,
+                "Recomendamos reiniciar o computador para que todas as alterações entrem em vigor.",
+                "建議重新啟動電腦，讓所有變更生效。"
+            });
+            messages.Add("retired.restore.restart", new[] { "立即重启", "Restart now", null, "Reiniciar agora", "立即重新啟動" });
+            messages.Add("retired.restore.later", new[] { "稍后", "Later", null, "Mais tarde", "稍後" });
+            messages.Add("retired.restore.confirmTitle", new[] { "重启电脑", "Restart computer", null, "Reiniciar o computador", "重新啟動電腦" });
+            messages.Add("retired.restore.confirmBody", new[] {
+                "确定现在重启电脑吗？请先保存正在处理的文件。",
+                "Restart the computer now? Save any open work first.",
+                null,
+                "Reiniciar o computador agora? Salve seu trabalho antes de continuar.",
+                "確定現在重新啟動電腦嗎？請先儲存處理中的檔案。"
+            });
+            messages.Add("retired.restore.restartFailed", new[] {
+                "Velox 无法重启电脑，请从 Windows 开始菜单手动重启。",
+                "Velox could not restart the computer. Restart it from the Windows Start menu.",
+                null,
+                "O Velox não conseguiu reiniciar o computador. Reinicie pelo menu Iniciar do Windows.",
+                "Velox 無法重新啟動電腦，請從 Windows 開始功能表手動重新啟動。"
+            });
+            messages.Add("retired.restore.EnvQuantumProfileV1", new[] { "前台时间片", "Foreground app time slice", null, "Fatia de tempo dos aplicativos em primeiro plano", "前景程式的時間片" });
+            messages.Add("retired.restore.EnvNtfsLastAccessV1", new[] { "NTFS 最后访问时间", "NTFS last access time", null, "Hora do último acesso no NTFS", "NTFS 上次存取時間" });
+            messages.Add("retired.restore.MatchVisualEffectsV1", new[] { "Windows 视觉效果", "Windows visual effects", null, "Efeitos visuais do Windows", "Windows 視覺效果" });
+            messages.Add("retired.restore.AutoBackgroundFpsV1", new[] { "NVIDIA 后台帧率限制", "NVIDIA background frame rate limit", null, "Limite de FPS em segundo plano da NVIDIA", "NVIDIA 背景畫面更新率上限" });
+            messages.Add("retired.restore.AutoDefenderResourcesV1", new[] { "Defender 游戏资源扫描排除", "Defender scan exclusions for game files", null, "Exclusões de verificação do Defender para arquivos de jogos", "Defender 遊戲檔案掃描排除項目" });
+            messages.Add("retired.restore.AutoDefenderSessionV1", new[] { "Defender 对局中暂停扫描", "Defender scan pauses during matches", null, "Pausa na verificação do Defender durante partidas", "Defender 對戰期間暫停掃描" });
+            messages.Add("retired.restore.AutoNtfsShortNamesV1", new[] { "NTFS 8.3 短文件名", "NTFS 8.3 short file names", null, "Nomes de arquivos curtos (8.3) do NTFS", "NTFS 8.3 短檔名" });
+
             messages.Add("tuning.intro.title", new string[2] { "环境设置使用提示", "About Environment settings" });
             messages.Add("tuning.intro.body", new string[2] {
                 "不熟悉这里的选项？保持默认即可，不调整也没关系。\n\nVelox 的核心功能会在游戏调度中按配置自动运行，包括对局中的资源编排与后台治理，无需在这里逐项设置。\n\n这里只是苍蝇再小也是肉，按需选择即可。",
@@ -84,11 +128,6 @@ namespace PaviseApp
             messages.Add("netthrottle.disabled", new string[2] { "当前值 0xFFFFFFFF 表示已关闭网络节流，属于有效配置，保留现状，无需修复", "Current value 0xFFFFFFFF disables network throttling; this is valid and will be preserved, with no repair needed" });
             messages.Add("netthrottle.invalid", new string[2] { "配置值无效", "Invalid setting" });
             messages.Add("netthrottle.absent", new string[2] { "当前未设置该值，即为系统默认，无需校正", "The value is not set, which is the system default; no correction needed" });
-            messages.Add("quantum.absent", new string[2] { "当前未设置该值，即为系统默认，无需校正", "The value is not set, which is the system default; no correction needed" });
-            messages.Add("quantum.short", new string[2] { "短时间片", "short slice" });
-            messages.Add("quantum.long", new string[2] { "长时间片", "long slice" });
-            messages.Add("quantum.variable", new string[2] { "可变", "variable" });
-            messages.Add("quantum.fixed", new string[2] { "定长", "fixed" });
             messages.Add("fth.off", new string[2] { "本机容错堆功能已关闭，系统不会给任何程序挂堆垫片。", "The fault tolerant heap is disabled on this machine, so the system will not attach a heap shim to any program." });
             messages.Add("fth.clean", new string[2] { "未发现被挂堆垫片的程序，无需处理。", "No program was found carrying a heap shim; no action required." });
             messages.Add("fth.cleared", new string[2] { "已由 Velox 解除，垫片文件保留在原处未删除，可随时还原。", "Already removed by Velox. The shim file is left in place and untouched, so this can be reverted at any time." });
@@ -101,6 +140,13 @@ namespace PaviseApp
             messages.Add("v20.log.paused", new string[3] { "日志记录已关闭 下方为关闭前的记录", "Log writing is off; the entries below predate it", "ログの記録は停止中です。停止前の記録を表示しています" });
             messages.Add("gfx.tab.common", new string[2] { "通用", "General" });
             messages.Add("env.graphics.unknown", new string[2] { "暂时无法读取系统状态", "System state unavailable" });
+            messages.Add("env.graphics.off", new string[2] { "当前未开启", "Currently off" });
+            messages.Add("lock.external", new string[2] { "系统已开启", "Already on in Windows" });
+            messages.Add("env.windowed", new string[2] { "窗口化游戏优化", "Optimizations for windowed games" });
+            messages.Add("env.windowed.desc", new string[2] { "让 Win11 22H2+ 上的 DX10/11 窗口与无边框游戏改走翻转呈现，延迟更低，并可用可变刷新率和自动 HDR。更改后重启游戏。直接写入 Windows 显卡设置，退出 Velox 后保留，同一设置里的其他项不动；卸载或清除数据时还原为改动前的值。", "Lets DX10/11 windowed and borderless games on Windows 11 22H2+ use flip presentation for lower latency, variable refresh rate and Auto HDR. Restart the game after changes. Written straight to the Windows graphics settings and kept after Velox exits; other entries in the same setting stay untouched. Uninstalling or clearing data restores the value from before the change." });
+            messages.Add("env.windowed.owned.on", new string[2] { "已由 Velox 开启", "Enabled by Velox" });
+            messages.Add("env.windowed.owned.off", new string[2] { "已由 Velox 关闭", "Disabled by Velox" });
+            messages.Add("env.windowed.failed", new string[2] { "窗口化游戏优化没有改成，系统设置保持原样。", "Windowed game optimizations could not be changed; the Windows setting was left as it was." });
             messages.Add("env.enhance.title", new string[3] { "系统增强", "System enhancements", "システム強化" });
             messages.Add("env.enhance.adjust", new string[3] { "调整", "Adjust", "調整" });
             messages.Add("env.enhance.close", new string[3] { "关闭", "Close", "閉じる" });
@@ -245,7 +291,6 @@ namespace PaviseApp
             messages.Add("log.presenceqos.1", new string[2] { "无输入降级已关闭", "No-input throttling disabled" });
             messages.Add("log.presenceqos.2", new string[2] { "无输入降级开关写入或回读失败 本轮未启用", "No-input throttling switch write or read-back failed, not enabled this round" });
             messages.Add("log.presenceqos.3", new string[2] { "无输入降级开关已还原", "No-input throttling switch restored" });
-            messages.Add("log.quantumtweak.7", new string[2] { "时间片校正 已还原为改动前的值", "Time slice correction: restored to the pre-change value" });
             messages.Add("log.reversiblereg.1", new string[2] { " 原值类型异常 ", " original value has unexpected type " });
             messages.Add("log.reversiblereg.2", new string[2] { " 跳过此项调整", " skipping this adjustment" });
             messages.Add("log.reversiblereg.3", new string[2] { "无法持久化 ", "Could not persist " });

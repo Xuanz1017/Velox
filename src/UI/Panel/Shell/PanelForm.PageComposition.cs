@@ -108,7 +108,10 @@ namespace PaviseApp
             Label refundHint = CardLabel(roundPanel, Lang.T("about.refund.hint"), 20, 258, aboutPageValue3 - 40, 44, 7.8f, false, Theme.Fg);
             refundHint.Name = "aboutRefund";
             refundHint.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-            Label label4 = CardLabel(roundPanel, Lang.T("about.contact.hint"), 20, 312, aboutPageValue3 - 40, 40, 7.8f, false, Theme.Dim);
+            string contactLine = ClientBranding.Current.IsCustom && !string.IsNullOrEmpty(ClientBranding.Current.ContactText)
+                ? ClientBranding.Current.ContactText
+                : Lang.T("about.contact.hint");
+            Label label4 = CardLabel(roundPanel, contactLine, 20, 312, aboutPageValue3 - 40, 40, 7.8f, false, Theme.Dim);
             label4.Name = "aboutContact";
             label4.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
             string supportQr = ClientBranding.Current.SupportQrUrl;
@@ -260,20 +263,19 @@ namespace PaviseApp
             pagePolicy.Controls.Add(performanceGrid);
             LayoutPerformanceViewport();
 
+            BuildConfigurationPresetCard(performanceGrid);
             int y = 2;
             BuildStandbyCleanerTuningCard(performanceGrid, ref y);
             foreach (PolicyItem item in PolicyCatalog.All)
             {
-                if (PerformancePolicy.IsIntent(item.Key) || PerformancePolicy.IsRetired(item.Key)
-                    || PerformancePolicy.IsGamePriorityOption(item.Key) || item.Key == "GmThreadBoostStrategyV1"
-                    || item.Key == "PowerPlanOn" || item.Key == "AutoTimerTick" || item.Key == "AutoGlobalTimer"
-                    || item.Key == PolicyCatalog.KeyStandbyCleaner)
+                if (!IsManualPolicyCard(item.Key))
                 {
                     continue;
                 }
                 AddManualPolicyControl(performanceGrid, ref y, item);
             }
             BuildEnvironmentRecordingOption(performanceGrid, ref y);
+            BuildEnvironmentWindowedOption(performanceGrid, ref y);
             BuildPerformanceTuningEnvironment(performanceGrid, ref y);
             BuildEnvironmentTimerOptions(performanceGrid, ref y);
             BuildLaboratoryOptions(performanceGrid, ref y);
@@ -413,10 +415,7 @@ namespace PaviseApp
             {
                 if (PaviseDialog.Confirm(this, "VELOX AUTO", Lang.T("rep.clear.ask"), DlgKind.Warn))
                 {
-                    Logger.Clear();
-                    Logger.Log(() => Lang.T("log.panelformlogpage.1"));
-                    Logger.RuntimeIdentity();
-                    RefreshLog(true);
+                    ClearDiagnosticLog();
                 }
             };
             swLogWrites = MakeSwitch(Settings.Load("LogWritesEnabled", true), OnLogWritesToggle);
@@ -887,8 +886,8 @@ namespace PaviseApp
             string[] cloneResult = (string[])textEntries.Clone();
             cloneResult[1] = PerformancePolicy.Text("游戏库", "Library");
             cloneResult[(int)PageId.Policy] = Lang.T("v20.advanced.nav.system");
-            // 反作弊在游戏库深度调优里逐游戏设置（仅 ACE） 保护名单在白名单页 底部导航不放反作弊页
-            nav = new NavRail(cloneResult, icons, BuildNavOrder(new int[8] { 0, 1, 10, 2, 6, (int)PageId.Icc, (int)PageId.Download, 8 }), null, null, 0);
+            // 反作弊一律只保护 保护名单在白名单页 底部导航不放反作弊页
+            nav = new NavRail(cloneResult, icons, new int[6] { 0, 1, 10, 2, 6, 8 }, null, null, 0);
             nav.Name = "MainNavigation";
             nav.ShowBranding = false;
             nav.SelectionChanged = ShowPage;

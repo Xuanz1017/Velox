@@ -24,7 +24,7 @@ namespace PaviseApp
             "NvSmoothMotion",
             "GmCacheWarmV2",
             "NvLowLat", "GameLowLatencyOn", "NvUllUnsupDrv", "NvFailStreak_prerender", "ActionFailure_Migrated_NvFailStreak_prerender",
-            "DirectXOwned_SwapEffectUpgradeEnable", "DirectXOwned_VRROptimizeEnable",
+            "DirectXOwned_VRROptimizeEnable",
             "PrivacySetting_EnvPrivacyBackgroundGlobalV1", "PrivacySetting_EnvPrivacyBackgroundGlobalV1Phase"
         };
 
@@ -84,9 +84,14 @@ namespace PaviseApp
             {
                 Logger.Log(() => Lang.T("log.gamemode.5") + CpuTopology.DescribeMask(strictBoostMask) + Lang.T("log.gamemodesettings.7") + CpuTopology.DescribeMask(throttleMask));
             }
-            else
+            else if (CpuTopology.CoreTypesConfirmed)
             {
                 Logger.Log(() => Lang.T("log.gamemode.6"));
+            }
+            else
+            {
+                // 没认出核心类型时不能说是单一架构 写明原因 以后有人反馈时能直接看出是哪一步没认出来
+                Logger.Log(() => Logger.Format("处理器 核心类型未确认 按单一架构处理 游戏不限核 证据={0}", "CPU core types unconfirmed; treated as uniform, no core restriction for the game; evidence={0}", CpuTopology.CoreTypeDetail));
             }
             if (CpuTopology.FavoredMask != 0)
             {
@@ -130,11 +135,6 @@ namespace PaviseApp
             Settings.Remove("GmIdlePolicyV1");
             // 计时器节拍已下线 开关值不再有意义 启动配置的恢复只看 Velox 自己的记录
             Settings.Remove("AutoTimerTick");
-            // 时间片 最后访问时间 短文件名已下线 只按恢复记录还原 开关值和时间片档位一并清掉
-            Settings.Remove(PerformanceActionCatalog.Quantum);
-            Settings.Remove("EnvQuantumSelectedProfileV1");
-            Settings.Remove(PerformanceActionCatalog.LastAccess);
-            Settings.Remove(PerformanceActionCatalog.ShortNames);
             Settings.Remove("AutoBackgroundCoreLayoutV1");
             Settings.Remove("AutoLaptopPerformanceV1");
             Settings.Remove("GmLaptopPerfV1");
@@ -143,8 +143,6 @@ namespace PaviseApp
             Settings.Remove("GmAudioLowLatV1");
             // 实验室音频低缓冲已删除 不留系统状态 只清掉开关值
             Settings.Remove("LabAudioLowBufferV1");
-            // 禁止 CPU 空闲这一档已去掉 存过这个值的按跟随原策略处理 恢复由电源日志负责
-            if (Settings.LoadStr(LaboratoryPower.IdleKey, "") == "disabled") Settings.Remove(LaboratoryPower.IdleKey);
             amdAfmf = Settings.Load("AmdAfmf", false);
             rsrOn = Settings.Load("GmRsr", false);
             autoAddOn = Settings.Load("GmAutoAdd", false);

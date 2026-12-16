@@ -15,21 +15,9 @@ namespace PaviseApp
 
         internal const int TrayTipInGameMs = 6000;
 
-        internal const int OsBuildBaseline = 19041;
+        internal const int OsBuildBaseline = 10240;
 
         internal const int OsBuildBest = 26100;
-
-        private static readonly object mainInstanceBootstrapWitness = new object();
-
-        private static MainInstanceBootstrapLease mainInstanceBootstrap;
-
-        internal static MainInstanceBootstrapLease CurrentMainInstanceBootstrap
-        {
-            get
-            {
-                return Volatile.Read(ref mainInstanceBootstrap);
-            }
-        }
 
         [STAThread]
         private static void Main(string[] args)
@@ -56,7 +44,6 @@ namespace PaviseApp
                     Environment.ExitCode = ((!UninstallMode.Run((args.Length >= 2) ? args[1] : null)) ? 1 : 0);
                     return;
                 }
-                if (TryRunPreviewCommand(args)) return;
                 Dpi.Init();
                 try
                 {

@@ -156,6 +156,15 @@ namespace PaviseApp
         }
         private bool StageGameExecutable(string name, string executablePath, string preferredRoot, List<GameProfile> next, HashSet<string> nextIgnore, out string error, bool manuallySelected = false)
         {
+            GameProfile familyOwner;
+            return StageGameExecutable(name, executablePath, preferredRoot, next, nextIgnore, out error, manuallySelected, false, out familyOwner);
+        }
+        // 同一个安装目录里的程序算同一个游戏 游戏库里只留一张卡 已在库里时不新建 familyOwner 带回已有的那张
+        // allowSameFamily 是用户在提示里选了仍然单独添加
+        private bool StageGameExecutable(string name, string executablePath, string preferredRoot, List<GameProfile> next, HashSet<string> nextIgnore, out string error,
+            bool manuallySelected, bool allowSameFamily, out GameProfile familyOwner)
+        {
+            familyOwner = null;
             string executablePath2;
             string suggestedName;
             if (!GameExecutableResolver.TryResolve(executablePath, out executablePath2, out error, out suggestedName))
@@ -164,20 +173,7 @@ namespace PaviseApp
             }
             string item = StripExe(Path.GetFileName(executablePath2));
             string name2 = DisplayName(executablePath2, string.IsNullOrWhiteSpace(name) ? suggestedName : name);
-            string rootValue = null;
-            if (!string.IsNullOrEmpty(preferredRoot))
-            {
-                string gameRoot = NormalizeGameRoot(preferredRoot);
-                if (gameRoot != null && FamilyBoundary.UnderRoot(executablePath2, gameRoot))
-                {
-                    rootValue = gameRoot;
-                }
-            }
-            if (rootValue == null)
-            {
-                rootValue = NormalizeGameRoot(GameScan.InferGameRoot(executablePath2));
-            }
-            rootValue = ResolveLibraryInstallRoot(executablePath2, rootValue);
+            string rootValue = StagedLibraryRoot(executablePath2, preferredRoot);
             foreach (GameProfile item2 in next)
             {
                 if (string.Equals(item2.ExecutablePath, executablePath2, StringComparison.OrdinalIgnoreCase))
@@ -188,10 +184,20 @@ namespace PaviseApp
                 {
                     item2.ExecutablePath = executablePath2;
                     item2.Root = rootValue;
-                    item2.Name = name2;
+                    // 用户改过的名字保留 只有还是默认名或进程名时才换成程序自己的名字
+                    if (NameIsDefault(item2.Name, item)) item2.Name = name2;
                     item2.RecordSource(executablePath2, manuallySelected);
                     nextIgnore.Remove(executablePath2);
                     return true;
+                }
+            }
+            if (!allowSameFamily)
+            {
+                familyOwner = FamilyOwner(next, executablePath2, rootValue);
+                if (familyOwner != null)
+                {
+                    error = string.Format(Lang.Text("「{0}」已在游戏库里，和这个程序在同一个安装目录，是同一个游戏。", "\"{0}\" is already in the library and shares this program's install folder, so it is the same game."), familyOwner.Name);
+                    return false;
                 }
             }
             GameProfile gameProfile = GameProfileStore.NewProfile(name2, rootValue, executablePath2);
@@ -201,6 +207,153 @@ namespace PaviseApp
             next.Add(gameProfile);
             nextIgnore.Remove(executablePath2);
             return true;
+        }
+        internal static bool NameIsDefault(string name, string entry)
+        {
+            if (string.IsNullOrWhiteSpace(name) || string.Equals(name.Trim(), "Game", StringComparison.OrdinalIgnoreCase)) return true;
+            return !string.IsNullOrEmpty(entry) && string.Equals(StripExe(name.Trim()), entry, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // 同一个游戏家族 新程序在已有卡片记录的安装目录里 或者已有卡片的程序在新程序的安装目录里 或者两者安装目录相同
+        // 安装目录为空的卡片不参与判断 宁可漏判也不误拦
+        internal static GameProfile FamilyOwner(IList<GameProfile> library, string executablePath, string executableRoot)
+        {
+            if (library == null || string.IsNullOrEmpty(executablePath)) return null;
+            foreach (GameProfile profile in library)
+            {
+                if (profile == null || string.IsNullOrEmpty(profile.ExecutablePath) || SameLibraryPath(profile.ExecutablePath, executablePath)) continue;
+                if (SameFamily(profile.ExecutablePath, profile.Root, executablePath, executableRoot)) return profile;
+            }
+            return null;
+        }
+
+        internal static bool SameFamily(string firstPath, string firstRoot, string secondPath, string secondRoot)
+        {
+            if (string.IsNullOrEmpty(firstPath) || string.IsNullOrEmpty(secondPath)) return false;
+            if (!string.IsNullOrEmpty(firstRoot) && !string.IsNullOrEmpty(secondRoot)
+                && string.Equals(firstRoot.TrimEnd('\\'), secondRoot.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return true;
+            return FamilyBoundary.UnderRoot(secondPath, firstRoot) || FamilyBoundary.UnderRoot(firstPath, secondRoot);
+        }
+
+        // 游戏库里已经重复的卡片 按家族分组 只返回两张及以上的组 保持游戏库原来的顺序
+        internal static List<List<GameProfile>> DuplicateFamilies(IList<GameProfile> library)
+        {
+            var groups = new List<List<GameProfile>>();
+            if (library == null) return groups;
+            var parent = new int[library.Count];
+            for (int i = 0; i < parent.Length; i++) parent[i] = i;
+            Func<int, int> find = null;
+            find = delegate(int x) { while (parent[x] != x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+            for (int i = 0; i < library.Count; i++)
+                for (int j = i + 1; j < library.Count; j++)
+                {
+                    GameProfile a = library[i], b = library[j];
+                    if (a == null || b == null || string.IsNullOrEmpty(a.ExecutablePath) || string.IsNullOrEmpty(b.ExecutablePath)) continue;
+                    if (SameLibraryPath(a.ExecutablePath, b.ExecutablePath) || SameFamily(a.ExecutablePath, a.Root, b.ExecutablePath, b.Root))
+                    {
+                        int ra = find(i), rb = find(j);
+                        if (ra != rb) parent[rb] = ra;
+                    }
+                }
+            var byRoot = new Dictionary<int, List<GameProfile>>();
+            for (int i = 0; i < library.Count; i++)
+            {
+                if (library[i] == null) continue;
+                int r = find(i);
+                List<GameProfile> group;
+                if (!byRoot.TryGetValue(r, out group)) { group = new List<GameProfile>(); byRoot[r] = group; groups.Add(group); }
+                group.Add(library[i]);
+            }
+            groups.RemoveAll(g => g.Count < 2);
+            return groups;
+        }
+
+        internal List<List<GameProfile>> DuplicateFamilies()
+        {
+            return DuplicateFamilies(GetProfiles());
+        }
+
+        // 指定的目录包住 exe 时沿用 否则按 exe 推断安装目录
+        private static string StagedLibraryRoot(string executablePath, string preferredRoot)
+        {
+            string rootValue = null;
+            if (!string.IsNullOrEmpty(preferredRoot))
+            {
+                string gameRoot = NormalizeGameRoot(preferredRoot);
+                if (gameRoot != null && FamilyBoundary.UnderRoot(executablePath, gameRoot))
+                {
+                    rootValue = gameRoot;
+                }
+            }
+            if (rootValue == null)
+            {
+                rootValue = NormalizeGameRoot(GameScan.InferGameRoot(executablePath));
+            }
+            return ResolveLibraryInstallRoot(executablePath, rootValue);
+        }
+        // 原卡片换登记的 exe 编号 名称 封面和逐游戏设置都保留 来源记为手工选择 渲染观测按新文件重新确认
+        internal ProfileExecutableChange SetProfileExecutable(string profileId, string selectedPath, out string error)
+        {
+            string executablePath;
+            if (!GameExecutableResolver.TryResolve(selectedPath, out executablePath, out error))
+            {
+                return ProfileExecutableChange.InvalidExecutable;
+            }
+            string name;
+            string previousPath;
+            lock (sync)
+            {
+                if (stopping || ProfileStoreSaveFailed || !EnsureLibraryReadyLocked())
+                {
+                    return ProfileExecutableChange.SaveFailed;
+                }
+                GameProfile current = FindProfileLocked(profileId);
+                if (current == null)
+                {
+                    return ProfileExecutableChange.NotFound;
+                }
+                if (SameLibraryPath(current.ExecutablePath, executablePath))
+                {
+                    return ProfileExecutableChange.Unchanged;
+                }
+                if (RendererPathClaimedLocked(current, executablePath))
+                {
+                    return ProfileExecutableChange.Duplicate;
+                }
+                previousPath = current.ExecutablePath;
+                GameProfile next = current.Clone();
+                next.ExecutablePath = executablePath;
+                next.Root = StagedLibraryRoot(executablePath, current.Root);
+                next.RecordSource(executablePath, true);
+                next.Entries.Clear();
+                next.Entries.Add(StripExe(Path.GetFileName(executablePath)));
+                int index = profiles.IndexOf(current);
+                List<GameProfile> list = new List<GameProfile>(profiles);
+                list[index] = next;
+                if (!SaveProfileSnapshotLocked(list))
+                {
+                    return ProfileExecutableChange.SaveFailed;
+                }
+                profiles[index] = next;
+                PublishGameProcessNames();
+                // 同一安装目录里的旧入口多半是启动器 记成入口 让识别能从它交接到新登记的渲染程序
+                RendererObservationStore store = rendererObservations;
+                if (store != null && !string.IsNullOrEmpty(previousPath) && next.Root != null && FamilyBoundary.UnderRoot(previousPath, next.Root))
+                    store.MarkEntryOnly(profileId, previousPath, executablePath);
+                ForgetRendererObservation(profileId);
+                InvalidateStandbyCleanerWork();
+                if ((activeDetection != null && activeDetection.Profile != null && string.Equals(activeDetection.Profile.Id, profileId, StringComparison.OrdinalIgnoreCase))
+                    || (sessionPolicy != null && string.Equals(sessionPolicy.ProfileId, profileId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    panicReq = true;
+                }
+                name = next.Name;
+            }
+            Logger.Success(() => Logger.Format("游戏库登记程序已更换：{0}；{1} → {2}", "Game library executable changed: {0}; {1} -> {2}", name, previousPath ?? "-", executablePath));
+            KickLibraryChanged();
+            ExeLaunchSettings.Sync(true, -1L);
+            SyncFrameGeneration();
+            return ProfileExecutableChange.Changed;
         }
         private bool PersistLibraryLocked()
         {
@@ -375,7 +528,6 @@ namespace PaviseApp
             {
                 if (key == ThreadBoostSelection.Key || key == PolicyCatalog.KeyGameScheduling) SyncFrameCaptureReservation();
                 NotifyOverridePolicyChanged(key, PolicyCatalog.Canonical(key, value) == "1");
-                if (key == AntiCheatSuppressionPolicy.Key) NotifyAntiCheatSession();
             }
             return setProfileOverrideSucceeded;
         }
@@ -415,6 +567,16 @@ namespace PaviseApp
                         hadServiceOverride = gameProfile.Overrides.ContainsKey("GmPauseServices");
                         name = gameProfile.Name;
                         InvalidateFamilyPolicy();
+                    }
+                    // 提优范围的逐游戏选择存在软件设置里 清除独配时一并清掉 下一局起跟随全局
+                    if (gameProfile != null && BoostScope.HasGameChoice(profileId))
+                    {
+                        BoostScope.ClearGameChoice(profileId);
+                        if (!BoostScope.HasGameChoice(profileId))
+                        {
+                            clearProfileOverridesResult++;
+                            if (name == null) name = gameProfile.Name;
+                        }
                     }
                 }
             }
@@ -569,6 +731,7 @@ namespace PaviseApp
 
         // 只供识别循环读取 档案写入都在 sync 下提交 读者可以继续用手上的旧副本
         private List<GameProfile> detectionProfiles;
+        internal Action<IList<GameProfile>> ConfigurationPresetProfilesSaved;
         private List<GameProfile> DetectionProfilesLocked()
         {
             return detectionProfiles ?? (detectionProfiles = CloneProfilesLocked());
@@ -592,6 +755,8 @@ namespace PaviseApp
             if (profileStore.Save(next, () => !stopping && (canCommit == null || canCommit())))
             {
                 detectionProfiles = null;
+                var observe = ConfigurationPresetProfilesSaved;
+                if (observe != null) observe(next);
                 return true;
             }
             persistenceFailed = !profileStore.SaveCanceled && (profileStore.RetryableSaveFailure || profileStore.SaveFailed);
@@ -658,4 +823,6 @@ namespace PaviseApp
             return true;
         }
     }
+
+    internal enum ProfileExecutableChange { Changed, Unchanged, NotFound, InvalidExecutable, Duplicate, SaveFailed }
 }

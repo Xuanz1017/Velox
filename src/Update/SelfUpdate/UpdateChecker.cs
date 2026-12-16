@@ -47,6 +47,11 @@ namespace PaviseApp
 
         private static Source[] BuildSources()
         {
+            // 白标客户端不查官方源：官方包会覆盖掉定制包，更新交给服务商自己的下载页
+            if (ClientBranding.Current.IsCustom && !string.IsNullOrEmpty(ClientBranding.Current.InstanceKey))
+            {
+                return new Source[0];
+            }
             string toStringOffset = "?t=" + DateTime.UtcNow.Ticks.ToString(CultureInfo.InvariantCulture);
             return new Source[2]
             {

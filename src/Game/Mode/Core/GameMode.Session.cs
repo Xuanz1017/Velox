@@ -215,7 +215,15 @@ namespace PaviseApp
         }
         public int AddScannedGames(IList<ScanHit> hits, out string lastError)
         {
+            List<FamilyConflict> conflicts;
+            return AddScannedGames(hits, null, out lastError, out conflicts);
+        }
+        // 和游戏库里已有的游戏同一个安装目录的程序不新建卡片 放进 conflicts 交给调用方问用户
+        // allowSameFamily 里的程序是用户选了仍然单独添加的
+        public int AddScannedGames(IList<ScanHit> hits, ICollection<string> allowSameFamily, out string lastError, out List<FamilyConflict> conflicts)
+        {
             lastError = null;
+            conflicts = new List<FamilyConflict>();
             int processedCount = 0;
             if (hits == null)
             {
@@ -234,13 +242,16 @@ namespace PaviseApp
                     if (hit != null && !string.IsNullOrEmpty(hit.Exe))
                     {
                         string error;
-                        if (StageGameExecutable(hit.Name, hit.Exe, hit.Root, next, nextIgnore, out error, true))
+                        GameProfile owner;
+                        bool allowed = allowSameFamily != null && allowSameFamily.Contains(hit.Exe);
+                        if (StageGameExecutable(hit.Name, hit.Exe, hit.Root, next, nextIgnore, out error, true, allowed, out owner))
                         {
                             processedCount++;
                         }
-                        else if (!string.IsNullOrEmpty(error))
+                        else
                         {
-                            lastError = error;
+                            if (owner != null) conflicts.Add(new FamilyConflict { Hit = hit, OwnerId = owner.Id, OwnerName = owner.Name, OwnerExecutable = owner.ExecutablePath, Message = error });
+                            else if (!string.IsNullOrEmpty(error)) lastError = error;
                         }
                     }
                 }
@@ -276,7 +287,6 @@ namespace PaviseApp
             InvalidatePowerPlanSession();
             Laboratory.Sync();
             RevokeCriticalThreadIntent("Stop");
-            SyncPerformanceAutomation();
             InvalidateStandbyCleanerWork();
             kick.Set();
             if (Monitor.IsEntered(sync) || !Monitor.TryEnter(sync, 8000))
@@ -345,10 +355,6 @@ namespace PaviseApp
                 allWorkersStopped = false;
             }
             if (!allWorkersStopped)
-            {
-                return false;
-            }
-            if (!performanceActions.Close(8000))
             {
                 return false;
             }
@@ -499,7 +505,7 @@ namespace PaviseApp
                     }
                     PrivacyControl.TryRestoreRetired(() => !active && !stopping && !panicReq);
                     var laboratoryReads = new LaboratorySelection.ReadScope();
-                    SyncPerformanceAutomation(laboratoryReads);
+                    Laboratory.Sync(laboratoryReads);
                     ExeLaunchSettings.Sync(false, -1L);
                     SyncGameNvDelivery();
                     MaybeRecoverHistoricalCriticalThreads();
@@ -602,7 +608,6 @@ namespace PaviseApp
                 if (gameGoneSinceTicks != 0)
                 {
                     gameGoneSinceTicks = 0L;
-                    NotifyAntiCheatSession();
                     NotifyCorePlacementChanged();
                     if (active)
                     {
@@ -669,9 +674,10 @@ namespace PaviseApp
                 }
                 SyncFrameGeneration();
                 UpdateSessionForeground(processSnapshot, rendererPid, gamePids);
+                SyncGameDisplay();
                 bool smartSceneSwitchedOut = SmartSceneSwitchedOut;
                 ApplyEnv();
-                SyncPerformanceAutomation(laboratoryReads);
+                Laboratory.Sync(laboratoryReads);
                 ApplyStandbyCleanerPolicy();
                 RefreshAutoCoreMode();
                 if (EffSuppress && !smartSceneSwitchedOut)
@@ -686,10 +692,11 @@ namespace PaviseApp
                 SelfYield.Engage();
                 ApplyGameProcessActions(processSnapshot);
                 StepCriticalThreadRuntime();
-                ReconcileBackgroundCoreReservation(processSnapshot, gamePids, smartSceneSwitchedOut);
+                ReconcileBackgroundCoreReservation(smartSceneSwitchedOut);
             }
             else if (active)
             {
+                ReleaseGameDisplay();
                 StepDisplayAwake(false);
                 long ticks = DateTime.UtcNow.Ticks;
                 if (gameGoneSinceTicks == 0)
@@ -698,7 +705,6 @@ namespace PaviseApp
                     SyncFrameGeneration();
                     Volatile.Write(ref threadCaptureForeground, null);
                     FrameCaptureReservation.OnGameEnded();
-                    NotifyAntiCheatSession();
                     InvalidatePowerPlanSession();
                     RevokeCriticalThreadIntent("session-unconfirmed/exit-grace");
                     StopCriticalThreads(0, "session-unconfirmed/exit-grace");
@@ -760,13 +766,20 @@ namespace PaviseApp
             bool transitionChanged = false;
             lock (sync)
             {
-                overflowed |= active || armedAwaitingElection;
+                // 对局中只有本会话新启动的进程需要马上拍新快照去压制
+                // 进程退出不用 它的记录由之后的快照清掉 恢复按创建时间核对 晚几秒无妨 渲染进程退出另走紧急扫描
+                // 其他会话 比如服务会话 里启动的进程后台治理本来就不处理
+                bool sessionWatch = active || armedAwaitingElection;
                 ProcessChange[] changes = batch.Changes;
                 foreach (ProcessChange processChange in changes)
                 {
                     if (processChange == null)
                     {
                         continue;
+                    }
+                    if (sessionWatch && ChangeNeedsFreshSnapshot(processChange, selfSession))
+                    {
+                        overflowed = true;
                     }
                     if (processChange.Kind == ProcessChangeKind.Stopped)
                     {
@@ -822,6 +835,11 @@ namespace PaviseApp
                 Interlocked.Exchange(ref processSetDirty, 1);
                 kick.Set();
             }
+        }
+        // 对局中哪些进程事件要马上拍新快照 只有本会话或会话未知的新进程 退出和其他会话的启动都不用
+        internal static bool ChangeNeedsFreshSnapshot(ProcessChange change, int selfSession)
+        {
+            return change != null && change.Kind != ProcessChangeKind.Stopped && (change.Session < 0 || change.Session == selfSession);
         }
         internal static bool IsSameTransitionEpoch(int storedPid, long storedCreation, int currentPid, long currentCreation)
         {
@@ -918,6 +936,13 @@ namespace PaviseApp
                 Interlocked.Exchange(ref lastProcessScanTicks, ticks);
                 return true;
             }
+            // 新进程宽限到期 沿用当前快照补扫一次 不重新枚举进程
+            if (TakeDueGraceRescan(DateTime.UtcNow.ToFileTimeUtc()))
+            {
+                fallbackOnly = true;
+                if (processesChanged) Interlocked.Exchange(ref processSetDirty, 1);
+                return true;
+            }
             int processScanIntervalMsResult = ProcessScanIntervalMs(ProcessEventsAvailable, IsActive);
             if (armedAwaitingElection)
             {
@@ -969,6 +994,7 @@ namespace PaviseApp
             {
                 remainingProcessScanIntervalMsResult = Math.Min(remainingProcessScanIntervalMsResult, 500 - ratio);
             }
+            remainingProcessScanIntervalMsResult = Math.Min(remainingProcessScanIntervalMsResult, GraceRescanWaitMs(DateTime.UtcNow.ToFileTimeUtc()));
             if (remainingProcessScanIntervalMsResult <= 0)
             {
                 return 1;
@@ -1018,7 +1044,6 @@ namespace PaviseApp
                 gameProfile = ((activeDetection != null && activeDetection.Profile != null) ? activeDetection.Profile.Clone() : null);
             }
             ulong renderForecast = PredictRenderCoreMask(gameProfile, PolicyResolver.GameSchedulingRule(gameProfile));
-            CaptureSessionAceCoreForecast(gameProfile);
             PolicySnapshot policySnapshot;
             lock (sync)
             {
@@ -1027,6 +1052,7 @@ namespace PaviseApp
                 sessionRenderCoreForecast = renderForecast;
             }
             FrameCaptureReservation.OnGameStarted();
+            BeginBoostScopeSession(gameProfile == null ? null : gameProfile.Name);
             SyncAutomationPolicy();
             BeginAutomationEvidence();
             if (!policySnapshot.IsGlobal)
@@ -1039,7 +1065,6 @@ namespace PaviseApp
                 lastPowerPolicyKey = -1;
                 powerSessionEnding = false;
             }
-            NotifyAntiCheatSession();
             NotifyCorePlacementChanged();
         }
 #if PAVISE_SELFTEST
@@ -1063,7 +1088,6 @@ namespace PaviseApp
                 repCreation.Clear();
                 repProc.Clear();
                 repSealed.Clear();
-                ResetBackgroundFocusGame();
                 repGame = game;
                 repStart = Stopwatch.GetTimestamp();
                 repPaviseCpuStart = currentProcessCpuTicksResult;
@@ -1146,7 +1170,6 @@ namespace PaviseApp
             lock (sync)
             {
                 repGameSnapshot = repGame;
-                if (repGameSnapshot != null) ResetBackgroundFocusGame();
                 repStartSnapshot = repStart;
                 dictionary = new Dictionary<int, long>(repCpu);
                 dictionary2 = new Dictionary<int, string>(repProc);
@@ -1302,6 +1325,11 @@ namespace PaviseApp
             {
                 return true;
             }
+            if (string.Equals(name, WhitelistRule.NormalizeName(Path.GetFileName(imagePath2)), StringComparison.OrdinalIgnoreCase)
+                && (PeripheralCatalog.IsAudioInputPackage(imagePath2) || IsWindowsInputOrShellPackage(name, imagePath2)))
+            {
+                return true;
+            }
             if (string.Equals(name, "wslservice", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "vmmem", StringComparison.OrdinalIgnoreCase) || string.Equals(name, "vmmemwsl", StringComparison.OrdinalIgnoreCase))
             {
                 string folderPath = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
@@ -1321,6 +1349,30 @@ namespace PaviseApp
             }
             return false;
         }
+
+        private static bool IsWindowsInputOrShellPackage(string name, string path)
+        {
+            string package = PeripheralCatalog.WindowsAppsPackageFamily(path, false);
+            if (package == null) return false;
+            switch (name.ToLowerInvariant())
+            {
+                case "textinputhost":
+                case "runtimebroker":
+                case "applicationframehost":
+                    return string.Equals(package, "MicrosoftWindows.Client.Core_cw5n1h2txyewy", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(package, "MicrosoftWindows.Client.CBS_cw5n1h2txyewy", StringComparison.OrdinalIgnoreCase);
+                case "searchhost":
+                    return string.Equals(package, "MicrosoftWindows.Client.CBS_cw5n1h2txyewy", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(package, "Microsoft.Windows.Search_cw5n1h2txyewy", StringComparison.OrdinalIgnoreCase);
+                case "shellexperiencehost":
+                    return string.Equals(package, "Microsoft.Windows.ShellExperienceHost_cw5n1h2txyewy", StringComparison.OrdinalIgnoreCase);
+                case "startmenuexperiencehost":
+                    return string.Equals(package, "Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy", StringComparison.OrdinalIgnoreCase);
+                default:
+                    return false;
+            }
+        }
+
         private static Dictionary<int, long> CaptureStoppedProcessIdentity(IEnumerable<int> pids)
         {
             Dictionary<int, long> dictionary = new Dictionary<int, long>();
